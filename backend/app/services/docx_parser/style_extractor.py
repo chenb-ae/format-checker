@@ -1,0 +1,294 @@
+import re
+from typing import Optional
+from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml.ns import qn
+
+
+_MC_FALLBACK = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
+_TOC_INDEX_SUFFIX_RE = re.compile(r"(\.{3,}|\t)\s*(?:[ivxlcdm]+|\d+)$", re.IGNORECASE)
+
+
+def is_toc_or_index_entry(paragraph, text_strip: Optional[str] = None) -> bool:
+    """Return True if paragraph belongs to a Table of Contents, List of Tables/Figures, or dot/tab index line."""
+    style_lower = paragraph.style.name.lower() if (paragraph is not None and paragraph.style and paragraph.style.name) else ""
+    if style_lower.startswith(("toc", "table of figures", "list of")) and style_lower != "toc heading":
+        return True
+    txt = text_strip if text_strip is not None else get_visible_text(paragraph).strip()
+    if txt and _TOC_INDEX_SUFFIX_RE.search(txt):
+        return True
+    return False
+
+
+def get_visible_text(p_or_elem) -> str:
+    """
+    Extract visible text from a Paragraph or <w:p> element, including text cached inside
+    <w:fldSimple> fields (such as Word caption STYLEREF/SEQ numbers) while preserving tabs
+    and excluding field instructions (<w:instrText>) and deleted revisions (<w:delText>).
+    """
+    p_elm = p_or_elem._p if hasattr(p_or_elem, "_p") else p_or_elem
+    if p_elm is None:
+        return ""
+
+    parts = []
+    # Walk descendants in document order inside the paragraph
+    for node in p_elm.iter():
+        tag = node.tag
+        if tag == qn("w:t"):
+            # Skip text inside AlternativeContent Fallback or deleted runs
+            parent_tags = {anc.tag for anc in node.iterancestors()}
+            if _MC_FALLBACK in parent_tags or qn("w:del") in parent_tags:
+                continue
+            if node.text:
+                parts.append(node.text)
+        elif tag == qn("w:tab"):
+            parent_tags = {anc.tag for anc in node.iterancestors()}
+            if _MC_FALLBACK in parent_tags or qn("w:instrText") in parent_tags:
+                continue
+            parts.append("\t")
+        elif tag in (qn("w:br"), qn("w:cr")):
+            parent_tags = {anc.tag for anc in node.iterancestors()}
+            if _MC_FALLBACK in parent_tags:
+                continue
+            parts.append("\n")
+    return "".join(parts)
+
+
+def _get_rpr_font_name(rPr) -> Optional[str]:
+    if rPr is None:
+        return None
+    rFonts = rPr.find(qn("w:rFonts"))
+    if rFonts is None:
+        return None
+    for attr in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"):
+        val = rFonts.get(qn(attr))
+        if val:
+            return val
+    return None
+
+
+def _get_rpr_font_size(rPr) -> Optional[float]:
+    if rPr is None:
+        return None
+    sz = rPr.find(qn("w:sz"))
+    if sz is not None:
+        val = sz.get(qn("w:val"))
+        if val and val.isdigit():
+            return round(int(val) / 2.0, 1)
+    return None
+
+
+def get_effective_font_name(run, paragraph, doc) -> str:
+    """Resolve the effective font family of a run following Word style inheritance hierarchy."""
+    if run.font.name:
+        return run.font.name
+
+    rPr = run._r.find(qn("w:rPr"))
+    r_font = _get_rpr_font_name(rPr)
+    if r_font:
+        return r_font
+
+    curr = paragraph.style if paragraph else None
+    while curr:
+        if curr.font and curr.font.name:
+            return curr.font.name
+        s_rpr = curr._element.find(qn("w:rPr"))
+        s_font = _get_rpr_font_name(s_rpr)
+        if s_font:
+            return s_font
+        curr = curr.base_style
+
+    try:
+        normal_style = doc.styles["Normal"]
+        if normal_style.font and normal_style.font.name:
+            return normal_style.font.name
+        n_font = _get_rpr_font_name(normal_style._element.find(qn("w:rPr")))
+        if n_font:
+            return n_font
+    except KeyError:
+        pass
+
+    return "Times New Roman"
+
+
+def get_effective_font_size(run, paragraph, doc) -> float:
+    """Resolve the effective font size (in points) following style inheritance."""
+    if run.font.size is not None:
+        return round(run.font.size.pt, 1)
+
+    rPr = run._r.find(qn("w:rPr"))
+    r_sz = _get_rpr_font_size(rPr)
+    if r_sz is not None:
+        return r_sz
+
+    curr = paragraph.style if paragraph else None
+    while curr:
+        if curr.font and curr.font.size is not None:
+            return round(curr.font.size.pt, 1)
+        s_sz = _get_rpr_font_size(curr._element.find(qn("w:rPr")))
+        if s_sz is not None:
+            return s_sz
+        curr = curr.base_style
+
+    try:
+        normal_style = doc.styles["Normal"]
+        if normal_style.font and normal_style.font.size is not None:
+            return round(normal_style.font.size.pt, 1)
+        n_sz = _get_rpr_font_size(normal_style._element.find(qn("w:rPr")))
+        if n_sz is not None:
+            return n_sz
+    except KeyError:
+        pass
+
+    return 13.0
+
+
+def get_effective_alignment(paragraph) -> str:
+    """Determine paragraph alignment traversing style hierarchy, defaulting to LEFT."""
+    align = paragraph.paragraph_format.alignment
+    if align is None and paragraph.style:
+        curr = paragraph.style
+        while curr and align is None:
+            align = curr.paragraph_format.alignment
+            curr = curr.base_style
+
+    if align == WD_ALIGN_PARAGRAPH.JUSTIFY:
+        return "JUSTIFY"
+    elif align == WD_ALIGN_PARAGRAPH.LEFT:
+        return "LEFT"
+    elif align == WD_ALIGN_PARAGRAPH.CENTER:
+        return "CENTER"
+    elif align == WD_ALIGN_PARAGRAPH.RIGHT:
+        return "RIGHT"
+    return "LEFT"
+
+
+def _extract_xml_line_spacing(ppr_elm) -> Optional[float]:
+    if ppr_elm is None:
+        return None
+    spacing = ppr_elm.find(qn("w:spacing"))
+    if spacing is None:
+        return None
+    line_val = spacing.get(qn("w:line"))
+    line_rule = spacing.get(qn("w:lineRule"), "auto")
+    if line_val and line_val.isdigit() and line_rule == "auto":
+        return round(int(line_val) / 240.0, 2)
+    return None
+
+
+def get_effective_line_spacing(paragraph) -> float:
+    """Determine line spacing multiplier traversing base_style inheritance."""
+    ls = paragraph.paragraph_format.line_spacing
+    if ls is not None:
+        return round(float(ls), 2) if isinstance(ls, (int, float)) else 1.0
+
+    xml_ls = _extract_xml_line_spacing(paragraph._p.pPr)
+    if xml_ls is not None:
+        return xml_ls
+
+    curr = paragraph.style if paragraph else None
+    while curr:
+        s_ls = curr.paragraph_format.line_spacing
+        if s_ls is not None:
+            return round(float(s_ls), 2) if isinstance(s_ls, (int, float)) else 1.0
+        xml_s_ls = _extract_xml_line_spacing(curr._element.find(qn("w:pPr")))
+        if xml_s_ls is not None:
+            return xml_s_ls
+        curr = curr.base_style
+
+    return 1.2
+
+
+def get_effective_spacing_before(paragraph) -> float:
+    """Determine space before paragraph in points."""
+    sb = paragraph.paragraph_format.space_before
+    if sb is None and paragraph.style:
+        curr = paragraph.style
+        while curr and sb is None:
+            sb = curr.paragraph_format.space_before
+            curr = curr.base_style
+    if sb is not None:
+        return round(sb.pt, 1)
+    return 0.0
+
+
+def get_effective_spacing_after(paragraph) -> float:
+    """Determine space after paragraph in points."""
+    sa = paragraph.paragraph_format.space_after
+    if sa is None and paragraph.style:
+        curr = paragraph.style
+        while curr and sa is None:
+            sa = curr.paragraph_format.space_after
+            curr = curr.base_style
+    if sa is not None:
+        return round(sa.pt, 1)
+    return 0.0
+
+
+def get_effective_first_line_indent(paragraph) -> float:
+    """Determine first line indent in centimeters."""
+    fli = paragraph.paragraph_format.first_line_indent
+    if fli is None and paragraph.style:
+        curr = paragraph.style
+        while curr and fli is None:
+            fli = curr.paragraph_format.first_line_indent
+            curr = curr.base_style
+    if fli is not None:
+        return round(fli.cm, 2)
+    return 0.0
+
+
+def _get_style_bool_prop(paragraph, doc, prop_name: str, default: bool = False) -> bool:
+    curr = paragraph.style if paragraph else None
+    while curr:
+        if curr.font:
+            val = getattr(curr.font, prop_name, None)
+            if val is not None:
+                return bool(val)
+        curr = curr.base_style
+    try:
+        normal_style = doc.styles["Normal"]
+        if normal_style.font:
+            val = getattr(normal_style.font, prop_name, None)
+            if val is not None:
+                return bool(val)
+    except KeyError:
+        pass
+    return default
+
+
+def get_effective_bold(paragraph, doc) -> bool:
+    """Resolve effective bold formatting across runs and inherited styles."""
+    inherited = _get_style_bool_prop(paragraph, doc, "bold", default=False)
+    non_empty = [r for r in paragraph.runs if r.text.strip()]
+    if not non_empty:
+        return inherited
+    return all((r.font.bold if r.font.bold is not None else inherited) for r in non_empty)
+
+
+def get_effective_italic(paragraph, doc) -> bool:
+    """Resolve effective italic formatting across runs and inherited styles."""
+    inherited = _get_style_bool_prop(paragraph, doc, "italic", default=False)
+    non_empty = [r for r in paragraph.runs if r.text.strip()]
+    if not non_empty:
+        return inherited
+    return all((r.font.italic if r.font.italic is not None else inherited) for r in non_empty)
+
+
+def is_effectively_all_caps(paragraph, doc) -> bool:
+    """
+    Return True if paragraph text is literally uppercase OR inherits/declares Word <w:caps/>
+    (All Caps) across its non-empty runs or style hierarchy.
+    """
+    visible = get_visible_text(paragraph).strip()
+    letters = [c for c in visible if c.isalpha()]
+    if not letters:
+        return True
+    if all(c.isupper() for c in letters):
+        return True
+
+    inherited_caps = _get_style_bool_prop(paragraph, doc, "all_caps", default=False)
+    non_empty = [r for r in paragraph.runs if r.text.strip()]
+    if not non_empty:
+        return inherited_caps
+    return all((r.font.all_caps if r.font.all_caps is not None else inherited_caps) for r in non_empty)

@@ -1,0 +1,85 @@
+{
+  "id": "ctu_moitruong",
+  "name": "Khoa Môi trường & TNTN - Đại học Cần Thơ",
+  "description": "Hướng dẫn trình bày Luận văn tốt nghiệp Bộ môn QLMT & TNTN",
+  "faculty": "Khoa Môi trường & Tài nguyên Thiên nhiên",
+  "paper_size": "A4",
+  "orientation": "PORTRAIT",
+  "page_margin": {
+    "top_cm": 2.0,
+    "bottom_cm": 2.0,
+    "left_cm": 3.0,
+    "right_cm": 2.0,
+    "tolerance_cm": 0.15
+  },
+  "body_text": {
+    "font_family": ["Times New Roman"],
+    "font_size_pt": 13.0,
+    "font_size_tolerance_pt": 0.5,
+    "line_spacing_type": "MULTIPLE",
+    "line_spacing_value": 1.2,
+    "line_spacing_tolerance": 0.1,
+    "space_before_pt": 6.0,
+    "space_after_pt": 6.0,
+    "spacing_tolerance_pt": 2.0,
+    "first_line_indent_cm": 1.25,
+    "indent_tolerance_cm": 0.25,
+    "alignment": "JUSTIFY"
+  },
+  "headings": [
+    {
+      "level": 0,
+      "title_pattern": "^CHƯƠNG\\s+\\d+",
+      "font_family": ["Times New Roman"],
+      "font_size_pt": 14.0,
+      "bold": true,
+      "italic": false,
+      "uppercase": true,
+      "alignment": "CENTER",
+      "indent_cm": 0.0
+    },
+    {
+      "level": 1,
+      "title_pattern": "^\\d+\\.\\d+",
+      "font_family": ["Times New Roman"],
+      "font_size_pt": 13.0,
+      "bold": true,
+      "italic": false,
+      "uppercase": true,
+      "alignment": "LEFT",
+      "indent_cm": 0.0
+    },
+    {
+      "level": 2,
+      "title_pattern": "^\\d+\\.\\d+\\.\\d+",
+      "font_family": ["Times New Roman"],
+      "font_size_pt": 13.0,
+      "bold": true,
+      "italic": false,
+      "uppercase": false,
+      "alignment": "LEFT",
+      "indent_cm": 0.5
+    }
+  ],
+  "caption": {
+    "table_caption_position": "ABOVE",
+    "table_caption_font_size_pt": 12.0,
+    "table_caption_bold": true,
+    "table_caption_alignment": "LEFT",
+    "figure_caption_position": "BELOW",
+    "figure_caption_font_size_pt": 12.0,
+    "figure_caption_bold": true,
+    "figure_caption_alignment": "CENTER",
+    "note_font_size_pt": 10.0,
+    "note_italic": true
+  },
+  "citation": {
+    "style": "APA",
+    "in_text_pattern": "\\((?:[A-ZÀ-Ỹa-zà-ỹ\\s&]+,\\s*\\d{4}[a-z]?(?:;\\s*[A-ZÀ-Ỹa-zà-ỹ\\s&]+,\\s*\\d{4}[a-z]?)*)\\)",
+    "check_unused_references": true,
+    "check_missing_citations": true,
+    "check_alphabetical_order": true,
+    "check_numbering_order": false,
+    "hanging_indent_cm": 1.0
+  }
+}

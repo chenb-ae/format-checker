@@ -1,0 +1,56 @@
+# Backend service (deployed separately on Google Cloud Run)
+backend/
+Dockerfile
+.dockerignore
+.gcloudignore
+.gcloud/
+run.bat
+requirements.txt
+cloudbuild.yaml
+
+# Git, CI, docs & secrets
+.git/
+.gitignore
+.github/
+.env
+.env.*
+*.env
+*.md
+
+# Test suites, sample documents, scratch scripts & raw reference docs
+test_generators/
+TaiLieuMau/
+DinhDang/
+scratch/
+extracted_dinhdang.txt
+SRS.docx
+test_val.docx
+*.docx
+*.doc
+*.pdf
+
+# Local development, Node & Python caches
+local_sessions/
+.venv/
+venv/
+env/
+node_modules/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Temporary files, Office locks, IDE & OS metadata
+~$*.docx
+~$*.doc
+*.tmp
+*.bak
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

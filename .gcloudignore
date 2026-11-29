@@ -1,0 +1,63 @@
+# Google Cloud SDK / Cloud Build ignore metadata
+.gcloudignore
+.gcloud/
+.dockerignore
+.git/
+.gitignore
+.github/
+
+# Frontend application & Vercel config (deployed separately on Vercel)
+frontend/
+vercel.json
+.vercel/
+.vercelignore
+build-config.js
+node_modules/
+
+# Windows local script & docs
+run.bat
+*.md
+
+# Development local session storage
+local_sessions/
+
+# Test data, sample documents, generators, scratch scripts & reference docs
+test_generators/
+TaiLieuMau/
+DinhDang/
+scratch/
+extracted_dinhdang.txt
+SRS.docx
+test_val.docx
+*.docx
+*.doc
+*.pdf
+
+# Virtual environments & secrets
+.env
+.env.*
+*.env
+.venv/
+venv/
+env/
+
+# Python bytecode & caches
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Temporary files, Office locks, IDE & OS metadata
+~$*.docx
+~$*.doc
+*.tmp
+*.bak
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

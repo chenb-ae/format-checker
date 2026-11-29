@@ -1,0 +1,545 @@
+import re
+from typing import List, Dict, Optional, Any
+from docx import Document
+from backend.app.schemas.rule_schema import InspectionRuleConfig, HeadingLevelRule
+from backend.app.models.report_models import IssueItem, LocationInfo
+from backend.app.services.docx_parser.structure_extractor import StructureExtractor, HeadingNode, DocumentStructure
+from backend.app.services.docx_parser.style_extractor import (
+    get_effective_font_name,
+    get_effective_font_size,
+    get_effective_alignment,
+    get_effective_bold,
+    get_effective_italic,
+    is_effectively_all_caps,
+    get_visible_text
+)
+
+class HeadingInspector:
+    """Inspects heading hierarchy, style assignments, typography formatting, and numbering sequence continuity."""
+
+    UNNUMBERED_SECTION_PATTERN = re.compile(
+        r"^(LỜI\s+CẢM\s+ƠN|LỜI\s+CẢM\s+TẠ|ACKNOWLEDGEMENTS?|"
+        r"LỜI\s+CAM\s+ĐOAN|DECLARATION|"
+        r"TÓM\s+TẮT.*|ABSTRACT.*|"
+        r"LỜI\s+MỞ\s+ĐẦU|LỜI\s+NÓI\s+ĐẦU|MỞ\s+ĐẦU|"
+        r"MỤC\s+LỤC.*|TABLE\s+OF\s+CONTENTS.*|"
+        r"DANH\s+MỤC.*|DANH\s+SÁCH.*|LIST\s+OF.*|"
+        r"TÀI\s+LIỆU\s+THAM\s+KHẢO.*|TÀI\s+LIỆU\s+TRÍCH\s+DẪN.*|REFERENCES.*|BIBLIOGRAPHY.*|"
+        r"PHỤ\s+LỤC.*|APPENDI(?:X|CES).*)\b",
+        re.IGNORECASE
+    )
+
+    CHAPTER_PATTERN = re.compile(
+        r"^(CHƯƠNG|CHAPTER|PHẦN|PART)\s+([IVXLCDM]+|\d+)",
+        re.IGNORECASE
+    )
+
+    SUBHEADING_PATTERN = re.compile(
+        r"^((?:[IVXLCDM]+|\d+)(?:\.\d+)+)\b",
+        re.IGNORECASE
+    )
+
+    ROMAN_VALUES = {'I': 1, 'V': 5, 'X': 10, 'L': 50, 'C': 100, 'D': 500, 'M': 1000}
+
+    @classmethod
+    def _roman_to_int(cls, s: str) -> Optional[int]:
+        s = s.upper()
+        if not all(c in cls.ROMAN_VALUES for c in s):
+            return None
+        total = 0
+        prev = 0
+        for c in reversed(s):
+            val = cls.ROMAN_VALUES[c]
+            if val < prev:
+                total -= val
+            else:
+                total += val
+                prev = val
+        return total
+
+    @classmethod
+    def _int_to_roman(cls, n: int) -> str:
+        val_map = [
+            (1000, 'M'), (900, 'CM'), (500, 'D'), (400, 'CD'),
+            (100, 'C'), (90, 'XC'), (50, 'L'), (40, 'XL'),
+            (10, 'X'), (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I')
+        ]
+        res = []
+        for val, sym in val_map:
+            while n >= val:
+                res.append(sym)
+                n -= val
+        return ''.join(res)
+
+    @classmethod
+    def _inspect_heading_sequences(cls, structure: DocumentStructure, doc: Document) -> List[IssueItem]:
+        """Inspect sequential continuity and detect skipped or duplicate headings and chapters."""
+        issues: List[IssueItem] = []
+
+        combined_headings: List[Dict[str, Any]] = []
+        for h in structure.all_headings:
+            combined_headings.append({
+                "level": h.level,
+                "text": h.text,
+                "paragraph_index": h.paragraph_index,
+                "section_index": h.section_index
+            })
+        for u in structure.unassigned_headings:
+            combined_headings.append({
+                "level": u["derived_level"],
+                "text": u["text"],
+                "paragraph_index": u["paragraph_index"],
+                "section_index": u.get("section_index", 1)
+            })
+        combined_headings.sort(key=lambda x: x["paragraph_index"])
+
+        seen_chapters: Dict[int, int] = {}
+        prev_chapter: Optional[int] = None
+        prev_chapter_kw: str = "Chương"
+        is_chapter_roman: bool = False
+
+        # Section-scoped subheadings map: (section_index, parent_prefix) -> {sub_idx: paragraph_index}
+        seen_subheadings: Dict[tuple, Dict[int, int]] = {}
+        prev_subheading: Dict[tuple, Optional[int]] = {}
+
+        for item in combined_headings:
+            text_strip = item["text"].strip()
+            p_idx = item["paragraph_index"]
+            sec_idx = item.get("section_index", 1)
+
+            # Exclude standard unnumbered academic sections from sequence numbering checks
+            if cls.UNNUMBERED_SECTION_PATTERN.match(text_strip):
+                continue
+
+            # 1. Check Chapter / Level 1 headings
+            m_ch = cls.CHAPTER_PATTERN.match(text_strip)
+            if m_ch:
+                pure_suffix = text_strip[m_ch.end():].lstrip(" :.-–—").strip()
+                if cls.UNNUMBERED_SECTION_PATTERN.match(pure_suffix):
+                    issues.append(IssueItem(
+                        category="HEADING",
+                        severity="WARNING",
+                        code="HEADING_UNNUMBERED_SECTION_HAS_PREFIX",
+                        message=(
+                            f"Mục '{text_strip}' là mục học thuật độc lập, theo quy chuẩn không được gắn tiền tố Chương/Chapter. "
+                            f"Cần bỏ tiền tố và đặt tên là '{pure_suffix}'."
+                        ),
+                        expected=pure_suffix,
+                        actual=text_strip,
+                        location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
+                        suggestion=f"Bỏ tiền tố Chương/Chapter, chuyển thành tiêu đề độc lập '{pure_suffix}'.",
+                        fixable=True
+                    ))
+                    continue
+
+                kw = m_ch.group(1).title()
+                val_str = m_ch.group(2)
+                if val_str.isdigit():
+                    ch_num = int(val_str)
+                    is_roman = False
+                else:
+                    ch_num = cls._roman_to_int(val_str)
+                    is_roman = True
+
+                if ch_num is not None:
+                    if ch_num in seen_chapters:
+                        orig_p_idx = seen_chapters[ch_num]
+                        issues.append(IssueItem(
+                            category="HEADING",
+                            severity="ERROR",
+                            code="HEADING_NUMBERING_DUPLICATE",
+                            message=f"Trùng lặp số thứ tự chương '{kw} {val_str}' (đã xuất hiện tại đoạn {orig_p_idx}).",
+                            expected=f"Số thứ tự duy nhất cho {kw} {val_str}",
+                            actual=f"{kw} {val_str} (bị trùng)",
+                            location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
+                            suggestion="Đánh số thứ tự các chương tăng dần hoặc kiểm tra phân cấp chương.",
+                            fixable=False
+                        ))
+                    else:
+                        if prev_chapter is not None:
+                            if ch_num > prev_chapter + 1:
+                                missing = [
+                                    f"{kw} {cls._int_to_roman(i) if is_roman else i}"
+                                    for i in range(prev_chapter + 1, ch_num)
+                                ]
+                                issues.append(IssueItem(
+                                    category="HEADING",
+                                    severity="ERROR",
+                                    code="HEADING_NUMBERING_SKIPPED",
+                                    message=(
+                                        f"Nhảy số thứ tự chương: từ {prev_chapter_kw} "
+                                        f"{cls._int_to_roman(prev_chapter) if is_chapter_roman else prev_chapter} "
+                                        f"đến {kw} {val_str}. Bị thiếu: {', '.join(missing)}."
+                                    ),
+                                    expected=f"{kw} {cls._int_to_roman(prev_chapter + 1) if is_roman else prev_chapter + 1}",
+                                    actual=f"{kw} {val_str}",
+                                    location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
+                                    suggestion=f"Đảm bảo các chương được đánh số liên tục không ngắt quãng ({', '.join(missing)}).",
+                                    fixable=False
+                                ))
+                            elif ch_num < prev_chapter:
+                                issues.append(IssueItem(
+                                    category="HEADING",
+                                    severity="WARNING",
+                                    code="HEADING_NUMBERING_OUT_OF_ORDER",
+                                    message=f"Số thứ tự chương không theo thứ tự tăng dần: {kw} {val_str} nằm sau {prev_chapter_kw} {prev_chapter}.",
+                                    expected=f"Thứ tự chương liên tục sau {prev_chapter}",
+                                    actual=f"{kw} {val_str}",
+                                    location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
+                                    suggestion="Sắp xếp hoặc đánh số lại các chương theo thứ tự tăng dần.",
+                                    fixable=False
+                                ))
+                        elif ch_num > 1:
+                            missing_ch = [
+                                f"{kw} {cls._int_to_roman(i) if is_roman else i}"
+                                for i in range(1, ch_num)
+                            ]
+                            first_ch = f"{kw} {'I' if is_roman else '1'}"
+                            issues.append(IssueItem(
+                                category="HEADING",
+                                severity="ERROR",
+                                code="HEADING_NUMBERING_SKIPPED",
+                                message=f"Số thứ tự chương bắt đầu bằng {kw} {val_str} thay vì {first_ch}. Bị thiếu: {', '.join(missing_ch)}.",
+                                expected=first_ch,
+                                actual=f"{kw} {val_str}",
+                                location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
+                                suggestion=f"Bắt đầu chương đầu tiên bằng {first_ch}.",
+                                fixable=False
+                            ))
+
+                        seen_chapters[ch_num] = p_idx
+                        prev_chapter = ch_num
+                        prev_chapter_kw = kw
+                        is_chapter_roman = is_roman
+                continue
+
+            # 2. Check Subheadings (e.g. 1.1, 1.2, 1.1.1, I.1) scoped by section
+            m_sec = cls.SUBHEADING_PATTERN.match(text_strip)
+            if m_sec:
+                full_num = m_sec.group(1)
+                parts = full_num.split(".")
+                if parts[-1].isdigit():
+                    sec_idx_num = int(parts[-1])
+                    parent_prefix = ".".join(parts[:-1])
+                    scope_key = (sec_idx, parent_prefix)
+
+                    if scope_key not in seen_subheadings:
+                        seen_subheadings[scope_key] = {}
+                        prev_subheading[scope_key] = None
+
+                    if sec_idx_num in seen_subheadings[scope_key]:
+                        orig_p_idx = seen_subheadings[scope_key][sec_idx_num]
+                        issues.append(IssueItem(
+                            category="HEADING",
+                            severity="ERROR",
+                            code="HEADING_NUMBERING_DUPLICATE",
+                            message=(
+                                f"Trùng lặp số thứ tự đề mục '{full_num}' trong mục {parent_prefix} "
+                                f"(đã xuất hiện tại đoạn {orig_p_idx})."
+                            ),
+                            expected=f"Số thứ tự duy nhất cho {full_num}",
+                            actual=f"{full_num} (bị trùng)",
+                            location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
+                            suggestion=f"Đánh số lại đề mục {full_num} liên tục.",
+                            fixable=False
+                        ))
+                    else:
+                        prev_val = prev_subheading[scope_key]
+                        if prev_val is not None:
+                            if sec_idx_num > prev_val + 1:
+                                missing = [f"{parent_prefix}.{i}" for i in range(prev_val + 1, sec_idx_num)]
+                                issues.append(IssueItem(
+                                    category="HEADING",
+                                    severity="ERROR",
+                                    code="HEADING_NUMBERING_SKIPPED",
+                                    message=(
+                                        f"Nhảy số thứ tự đề mục trong mục {parent_prefix}: "
+                                        f"từ {parent_prefix}.{prev_val} đến {full_num}. Bị thiếu: {', '.join(missing)}."
+                                    ),
+                                    expected=f"{parent_prefix}.{prev_val + 1}",
+                                    actual=full_num,
+                                    location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
+                                    suggestion=f"Đảm bảo các mục con được đánh số liên tục ({', '.join(missing)}).",
+                                    fixable=False
+                                ))
+                            elif sec_idx_num < prev_val:
+                                issues.append(IssueItem(
+                                    category="HEADING",
+                                    severity="WARNING",
+                                    code="HEADING_NUMBERING_OUT_OF_ORDER",
+                                    message=(
+                                        f"Số thứ tự đề mục không theo thứ tự tăng dần trong mục {parent_prefix}: "
+                                        f"{full_num} nằm sau {parent_prefix}.{prev_val}."
+                                    ),
+                                    expected=f"Thứ tự liên tục sau {parent_prefix}.{prev_val}",
+                                    actual=full_num,
+                                    location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
+                                    suggestion=f"Sắp xếp hoặc đánh số lại các đề mục trong mục {parent_prefix}.",
+                                    fixable=False
+                                ))
+                        elif sec_idx_num > 1:
+                            missing_subs = [f"{parent_prefix}.{i}" for i in range(1, sec_idx_num)]
+                            issues.append(IssueItem(
+                                category="HEADING",
+                                severity="ERROR",
+                                code="HEADING_NUMBERING_SKIPPED",
+                                message=(
+                                    f"Số thứ tự đề mục trong mục {parent_prefix} bắt đầu bằng {full_num} "
+                                    f"thay vì {parent_prefix}.1. Bị thiếu: {', '.join(missing_subs)}."
+                                ),
+                                expected=f"{parent_prefix}.1",
+                                actual=full_num,
+                                location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
+                                suggestion=f"Bắt đầu đề mục đầu tiên trong mục {parent_prefix} bằng {parent_prefix}.1.",
+                                fixable=False
+                            ))
+
+                        seen_subheadings[scope_key][sec_idx_num] = p_idx
+                        prev_subheading[scope_key] = sec_idx_num
+
+        return issues
+
+    @classmethod
+    def inspect(cls, doc: Document, config: InspectionRuleConfig) -> List[IssueItem]:
+        issues: List[IssueItem] = []
+
+        # 1. Extract document structure with 3-tier deterministic heuristics
+        body_font_size = config.body_text.font_size_pt
+        max_levels = max((h.level + 1 for h in config.headings), default=len(config.headings))
+        structure = StructureExtractor.extract_structure(
+            doc,
+            body_font_size=body_font_size,
+            max_heading_levels=max_levels
+        )
+
+        # Global outline check: if > 50 paragraphs and 0 official Word Heading styles used
+        if structure.total_paragraphs_count > 50 and len(structure.all_headings) == 0:
+            snippet = get_visible_text(doc.paragraphs[0])[:80] if doc.paragraphs else ""
+            issues.append(IssueItem(
+                category="HEADING",
+                severity="ERROR",
+                code="MISSING_DOCUMENT_OUTLINE",
+                message=(
+                    f"Tài liệu có {structure.total_paragraphs_count} đoạn văn nhưng hoàn toàn không sử dụng "
+                    f"các kiểu tiêu đề chuẩn của Word (Heading 1-{max_levels}). "
+                    f"Điều này khiến tài liệu không thể tạo Mục lục tự động và không có cấu trúc phân cấp."
+                ),
+                expected="Sử dụng Word Styles (Heading 1, Heading 2, Heading 3) cho các tiêu đề",
+                actual="Không có đoạn văn nào dùng Heading style (tất cả là Normal hoặc chữ thường)",
+                location=LocationInfo(paragraph_index=1, snippet=snippet),
+                suggestion="Gán kiểu Heading 1 cho các tên chương, Heading 2 cho các mục 1.1, Heading 3 cho mục 1.1.1 để tạo dàn ý chuẩn.",
+                fixable=False
+            ))
+
+        # 2. Check for headings formatted with Normal style instead of Word heading styles
+        for item in structure.unassigned_headings:
+            issues.append(IssueItem(
+                category="HEADING",
+                severity="ERROR",
+                code="HEADING_STYLE_NOT_ASSIGNED",
+                message=(
+                    f"Đoạn văn '{item['text'][:60]}' khớp với mẫu tiêu đề Cấp {item['derived_level']} "
+                    f"nhưng đang sử dụng kiểu '{item['actual_style']}'. "
+                    f"Cần gán Word Style '{item['expected_style']}' để tạo Mục lục tự động."
+                ),
+                expected=f"Style '{item['expected_style']}'",
+                actual=f"Style '{item['actual_style']}'",
+                location=LocationInfo(
+                    paragraph_index=item["paragraph_index"],
+                    snippet=item["text"][:80]
+                ),
+                suggestion=f"Chọn đoạn văn này và gán Word Style '{item['expected_style']}'.",
+                fixable=True
+            ))
+
+        # 3. Check adjacent heading issues from Tier 3 state machine
+        for adj in structure.adjacent_heading_issues:
+            issue_type = adj.get("type")
+            p_idx = adj["paragraph_index"]
+            text_snippet = adj["text"][:80]
+
+            if issue_type == "SKIPPED_LEVEL":
+                issues.append(IssueItem(
+                    category="HEADING",
+                    severity="WARNING",
+                    code="HEADING_HIERARCHY_SKIPPED_LEVEL",
+                    message=(
+                        f"Phân cấp tiêu đề bị nhảy cấp: từ Cấp {adj['parent_level']} ('{adj.get('prev_snippet', '')}') "
+                        f"nhảy trực tiếp lên Cấp {adj['current_level']} ('{text_snippet[:50]}')."
+                    ),
+                    expected=f"Cấp nối tiếp (Cấp {adj['parent_level'] + 1})",
+                    actual=f"Cấp {adj['current_level']}",
+                    location=LocationInfo(paragraph_index=p_idx, snippet=text_snippet),
+                    suggestion=f"Điều chỉnh cấp đề mục để nối tiếp sau Cấp {adj['parent_level'] + 1}.",
+                    fixable=False
+                ))
+            elif issue_type == "EMPTY_SECTION":
+                issues.append(IssueItem(
+                    category="HEADING",
+                    severity="WARNING",
+                    code="HEADING_EMPTY_SECTION",
+                    message=(
+                        f"Đề mục liền kề không có nội dung: Cấp {adj['parent_level']} ('{adj.get('prev_snippet', '')}') "
+                        f"chưa có đoạn văn nội dung nào thì đã sang đề mục Cấp {adj['current_level']} ('{text_snippet[:50]}')."
+                    ),
+                    expected=f"Nội dung thân bài bên dưới Cấp {adj['parent_level']}",
+                    actual=f"Đề mục kế tiếp Cấp {adj['current_level']}",
+                    location=LocationInfo(paragraph_index=p_idx, snippet=text_snippet),
+                    suggestion=f"Thêm nội dung thân bài giới thiệu dưới Cấp {adj['parent_level']} trước khi mở đề mục con.",
+                    fixable=False
+                ))
+            elif issue_type == "AMBIGUOUS_HIERARCHY":
+                issues.append(IssueItem(
+                    category="HEADING",
+                    severity="ERROR",
+                    code="HEADING_AMBIGUOUS_HIERARCHY",
+                    message=(
+                        f"Hai tiêu đề liền kề có cùng định dạng hình thức nhưng không có số thứ tự phân cấp rõ ràng "
+                        f"('{adj.get('prev_snippet', '')}' và '{text_snippet[:50]}')."
+                    ),
+                    expected="Đánh số phân cấp rõ ràng hoặc định dạng phân biệt",
+                    actual="Cùng định dạng thị giác không có số phân cấp",
+                    location=LocationInfo(paragraph_index=p_idx, snippet=text_snippet),
+                    suggestion="Đánh số thứ tự cho các đề mục hoặc gán Word Style tương ứng.",
+                    fixable=False
+                ))
+            elif issue_type == "MAX_LEVEL_EXCEEDED":
+                issues.append(IssueItem(
+                    category="HEADING",
+                    severity="WARNING",
+                    code="HEADING_MAX_LEVEL_EXCEEDED",
+                    message=(
+                        f"Phát hiện đề mục Cấp {adj['level']} ('{text_snippet[:50]}'), "
+                        f"trong khi quy chuẩn hiện tại quy định tối đa {max_levels} cấp đề mục."
+                    ),
+                    expected=f"Tối đa {max_levels} cấp đề mục",
+                    actual=f"Cấp {adj['level']}",
+                    location=LocationInfo(paragraph_index=p_idx, snippet=text_snippet),
+                    suggestion=f"Hạ bậc hoặc gom nhóm đề mục để không vượt quá {max_levels} cấp quy định.",
+                    fixable=False
+                ))
+
+        # 4. Check formatting on officially styled headings
+        heading_rules_map: Dict[int, HeadingLevelRule] = {}
+        for h in config.headings:
+            # Map rule level (0 for Chapter) to Word Heading style levels (1 for Heading 1)
+            word_level = h.level + 1
+            heading_rules_map[word_level] = h
+
+        for node in structure.all_headings:
+            rule = heading_rules_map.get(node.level)
+            if not rule:
+                continue
+
+            p = doc.paragraphs[node.paragraph_index - 1]
+            text_strip = node.text
+            snippet = text_strip[:60]
+
+            # Check uppercase requirement (honoring Word <w:caps/> style property)
+            if rule.uppercase:
+                if not is_effectively_all_caps(p, doc):
+                    issues.append(IssueItem(
+                        category="HEADING",
+                        severity="ERROR",
+                        code="HEADING_CASE_INVALID",
+                        message=f"Tiêu đề {node.style_name} '{snippet}' phải được viết hoa toàn bộ.",
+                        expected="Viết hoa toàn bộ (UPPERCASE)",
+                        actual=text_strip,
+                        location=LocationInfo(paragraph_index=node.paragraph_index, snippet=snippet),
+                        suggestion="Chuyển văn bản tiêu đề thành chữ in hoa hoặc bật thuộc tính All Caps.",
+                        fixable=True
+                    ))
+
+            # Check alignment requirement
+            actual_align = get_effective_alignment(p)
+            expected_align = rule.alignment.upper()
+            align_mismatch = (
+                (expected_align == "CENTER" and actual_align != "CENTER")
+                or (expected_align == "LEFT" and actual_align not in ("LEFT", "JUSTIFY"))
+                or (expected_align == "RIGHT" and actual_align != "RIGHT")
+            )
+            if align_mismatch:
+                issues.append(IssueItem(
+                    category="HEADING",
+                    severity="ERROR",
+                    code="HEADING_ALIGNMENT_INVALID",
+                    message=f"Tiêu đề {node.style_name} '{snippet}' căn lề '{actual_align}', không đúng quy định '{expected_align}'.",
+                    expected=expected_align,
+                    actual=actual_align,
+                    location=LocationInfo(paragraph_index=node.paragraph_index, snippet=snippet),
+                    suggestion=f"Chỉnh căn lề của {node.style_name} thành {expected_align}.",
+                    fixable=True
+                ))
+
+            # Check bold / italic styling
+            if rule.bold and not get_effective_bold(p, doc):
+                issues.append(IssueItem(
+                    category="HEADING",
+                    severity="ERROR",
+                    code="HEADING_BOLD_INVALID",
+                    message=f"Tiêu đề {node.style_name} '{snippet}' chưa được in đậm theo quy định.",
+                    expected="In đậm (Bold)",
+                    actual="Không in đậm",
+                    location=LocationInfo(paragraph_index=node.paragraph_index, snippet=snippet),
+                    suggestion=f"Bật in đậm cho {node.style_name}.",
+                    fixable=True
+                ))
+            if rule.italic and not get_effective_italic(p, doc):
+                issues.append(IssueItem(
+                    category="HEADING",
+                    severity="WARNING",
+                    code="HEADING_ITALIC_INVALID",
+                    message=f"Tiêu đề {node.style_name} '{snippet}' cần được in nghiêng theo quy định.",
+                    expected="In nghiêng (Italic)",
+                    actual="Không in nghiêng",
+                    location=LocationInfo(paragraph_index=node.paragraph_index, snippet=snippet),
+                    suggestion=f"Bật in nghiêng cho {node.style_name}.",
+                    fixable=True
+                ))
+
+            # Check font family and font size (if paragraph has text runs)
+            reported_h_font = False
+            reported_h_size = False
+            for run in p.runs:
+                r_text = run.text.strip()
+                if not r_text:
+                    continue
+                if not reported_h_font:
+                    font_name = get_effective_font_name(run, p, doc)
+                    if font_name not in rule.font_family:
+                        issues.append(IssueItem(
+                            category="HEADING",
+                            severity="ERROR",
+                            code="HEADING_FONT_INVALID",
+                            message=f"Tiêu đề {node.style_name} dùng phông '{font_name}', không đúng quy định ({', '.join(rule.font_family)}).",
+                            expected=", ".join(rule.font_family),
+                            actual=font_name,
+                            location=LocationInfo(paragraph_index=node.paragraph_index, snippet=snippet),
+                            suggestion=f"Đổi phông chữ của {node.style_name} sang {rule.font_family[0]}.",
+                            fixable=True
+                        ))
+                        reported_h_font = True
+
+                if not reported_h_size:
+                    font_size = get_effective_font_size(run, p, doc)
+                    if abs(font_size - rule.font_size_pt) > 0.5:
+                        issues.append(IssueItem(
+                            category="HEADING",
+                            severity="ERROR",
+                            code="HEADING_SIZE_INVALID",
+                            message=f"Cỡ chữ tiêu đề {node.style_name} là {font_size}pt, không đúng quy định {rule.font_size_pt}pt.",
+                            expected=f"{rule.font_size_pt} pt",
+                            actual=f"{font_size} pt",
+                            location=LocationInfo(paragraph_index=node.paragraph_index, snippet=snippet),
+                            suggestion=f"Chỉnh cỡ chữ của {node.style_name} thành {rule.font_size_pt} pt.",
+                            fixable=True
+                        ))
+                        reported_h_size = True
+
+                if reported_h_font and reported_h_size:
+                    break
+
+        # 5. Check heading numbering sequence continuity and duplicates
+        issues.extend(cls._inspect_heading_sequences(structure, doc))
+
+        return issues

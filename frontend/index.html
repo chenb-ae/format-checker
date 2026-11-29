@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title data-i18n="pageTitle">Kiểm tra Định dạng Tài liệu - Đại học Cần Thơ</title>
+    <link rel="icon" type="image/png" href="/assets/ctu_logo.png">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class'
+        };
+    </script>
+    <link rel="stylesheet" href="/css/styles.css?v=4">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="bg-slate-50 dark:bg-[#09090B] text-slate-800 dark:text-[#FAFAFA] min-h-screen flex flex-col transition-colors duration-150">
+
+    <!-- Top Navigation Bar -->
+    <header class="bg-white dark:bg-[#09090B] border-b border-slate-200 dark:border-[#27272A] sticky top-0 z-30 transition-colors duration-150">
+        <div class="w-full px-3 sm:px-6 min-h-[3.75rem] py-2 flex items-center justify-between gap-3">
+            <!-- Left: Hamburger Drawer Toggle + Authentic CTU Emblem & Title -->
+            <div class="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+                <!-- Hamburger Button (☰) -->
+                <button id="btnOpenNavDrawer" class="p-2 rounded-lg text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-[#FAFAFA] hover:bg-slate-100 dark:hover:bg-[#18181B] transition cursor-pointer shrink-0" aria-label="Mở menu điều hướng" title="Menu">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+                    </svg>
+                </button>
+
+                <!-- Can Tho University Emblem Logo & Brand Title -->
+                <div class="flex items-center gap-2.5 cursor-pointer min-w-0 select-none" id="brandLogoHome">
+                    <img src="/assets/ctu_logo.png" alt="Logo Đại học Cần Thơ" class="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0">
+                    <div class="min-w-0">
+                        <h1 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-[#FAFAFA] leading-tight truncate" data-i18n="appTitle">Kiểm tra Định dạng Tài liệu</h1>
+                        <p class="text-[10px] sm:text-[11px] text-slate-500 dark:text-[#71717A] leading-tight truncate hidden xs:block" data-i18n="appSubtitle">Trường Đại học Cần Thơ • Chuẩn hóa Báo cáo & Khóa luận</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Controls: Navigation tabs & Settings -->
+            <div class="flex items-center gap-2">
+                <button id="navBtnHome" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-[#A1A1AA] hover:bg-slate-100 dark:hover:bg-[#18181B] dark:hover:text-[#FAFAFA] transition flex items-center gap-1.5 cursor-pointer">
+                    <svg class="w-4 h-4 text-slate-500 dark:text-[#A1A1AA]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+                    <span data-i18n="navHome">Trang chủ</span>
+                </button>
+                <button id="navBtnHistory" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-[#A1A1AA] hover:bg-slate-100 dark:hover:bg-[#18181B] dark:hover:text-[#FAFAFA] transition flex items-center gap-1.5 cursor-pointer">
+                    <svg class="w-4 h-4 text-slate-500 dark:text-[#A1A1AA]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    <span data-i18n="navHistory">Lịch sử</span>
+                    <span id="navHistoryBadge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-sky-100 text-sky-700 dark:bg-[#27272A] dark:text-[#E4E4E7]">0</span>
+                </button>
+                <div class="h-4 w-px bg-slate-200 dark:bg-[#27272A] mx-1"></div>
+
+                <div class="relative" id="settingsContainer">
+                    <button id="btnOpenSettings" class="btn flex items-center gap-1.5" title="Cài đặt giao diện & ngôn ngữ" aria-haspopup="true" aria-expanded="false">
+                        <svg class="w-3.5 h-3.5 text-slate-500 dark:text-[#A1A1AA]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        </svg>
+                        <span data-i18n="navSettings">Cài đặt</span>
+                        <svg class="w-3 h-3 text-slate-400 dark:text-[#71717A]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+
+                    <!-- Compact Settings Popup Dropdown (anchored directly under button) -->
+                    <div id="settingsDropdown" class="hidden absolute right-0 top-full mt-2 w-72 bg-white dark:bg-slate-800 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700 z-50 p-3.5 space-y-3.5 text-xs text-slate-700 dark:text-slate-200">
+                        <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-700/80">
+                            <span class="font-bold text-slate-900 dark:text-white" data-i18n="settingsModalTitle">Cài đặt</span>
+                            <button id="btnCloseSettingsDropdown" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded transition">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                            </button>
+                        </div>
+
+                        <!-- Theme Mode Selection -->
+                        <div>
+                            <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2" data-i18n="settingThemeTitle">Chế độ giao diện</div>
+                            <div class="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-slate-900/60 p-1 rounded-lg">
+                                <button type="button" class="theme-choice-btn py-1.5 px-2 rounded-md text-center font-medium transition text-[11px]" data-theme-val="system">
+                                    <span data-i18n="themeSystem">Hệ thống</span>
+                                </button>
+                                <button type="button" class="theme-choice-btn py-1.5 px-2 rounded-md text-center font-medium transition text-[11px]" data-theme-val="light">
+                                    <span data-i18n="themeLight">Sáng</span>
+                                </button>
+                                <button type="button" class="theme-choice-btn py-1.5 px-2 rounded-md text-center font-medium transition text-[11px]" data-theme-val="dark">
+                                    <span data-i18n="themeDark">Tối</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Language Selection -->
+                        <div class="pt-2 border-t border-slate-100 dark:border-slate-700/80">
+                            <div class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2" data-i18n="settingLangTitle">Ngôn ngữ hiển thị</div>
+                            <div class="grid grid-cols-2 gap-1 bg-slate-100 dark:bg-slate-900/60 p-1 rounded-lg">
+                                <button type="button" class="lang-choice-btn py-1.5 px-2 rounded-md text-center font-medium transition text-[11px]" data-lang-val="vi">
+                                    Tiếng Việt
+                                </button>
+                                <button type="button" class="lang-choice-btn py-1.5 px-2 rounded-md text-center font-medium transition text-[11px]" data-lang-val="en">
+                                    English
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 w-full max-w-[1600px] mx-auto p-3 sm:p-4 lg:p-4 flex flex-col min-h-0">
+
+        <!-- Welcome / Upload Screen -->
+        <section id="welcomeScreen" class="my-auto py-8 sm:py-12 flex flex-col items-center">
+            <!-- Upload Box (Clickable Label) -->
+            <label for="fileInput" id="dropZone" class="upload-box w-full max-w-xl cursor-pointer block select-none">
+                <input type="file" id="fileInput" accept=".docx" class="hidden">
+                <div class="upload-icon-circle w-12 h-12 mx-auto mb-3 rounded-full bg-sky-50 dark:bg-[#18181B] border border-transparent dark:border-[#27272A] flex items-center justify-center text-sky-600 dark:text-[#A1A1AA]">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                    </svg>
+                </div>
+                <p class="text-xs sm:text-sm font-semibold text-slate-800 dark:text-[#FAFAFA] mb-1">
+                    <span data-i18n="dropzoneTitle">Nhấp để chọn hoặc kéo thả file</span> <span class="file-ext-highlight text-sky-600 dark:text-[#60A5FA] font-bold">.docx</span>
+                </p>
+                <p class="upload-hint text-[11px] sm:text-xs text-slate-400 dark:text-[#71717A]" data-i18n="dropzoneHint">
+                    Hỗ trợ file Microsoft Word (.docx) dung lượng dưới 30MB
+                </p>
+            </label>
+
+            <!-- Intermediate Staging Card (Select preset & inspection scope before running inspection) -->
+            <div id="uploadStagingCard" class="hidden w-full max-w-xl bg-white dark:bg-[#121215] rounded-xl border border-slate-200 dark:border-[#27272A] p-4 sm:p-5 shadow-sm">
+                <div id="stagingFileBox" class="flex items-center gap-3 mb-3.5 p-2.5 sm:p-3 rounded-lg bg-slate-50 dark:bg-[#18181B] border border-slate-200 dark:border-[#27272A]">
+                    <div id="stagingFileIcon" class="w-9 h-9 rounded-lg bg-sky-50 dark:bg-[#202024] flex items-center justify-center text-sky-600 dark:text-[#A1A1AA] shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div id="stagingFileName" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-[#FAFAFA] truncate">tailieu.docx</div>
+                        <div id="stagingFileSize" class="text-[11px] text-slate-500 dark:text-[#71717A]">0 KB</div>
+                    </div>
+                    <button type="button" id="btnCancelStaging" class="text-xs text-slate-400 hover:text-slate-600 dark:text-[#71717A] dark:hover:text-[#FAFAFA] cursor-pointer p-1" title="Hủy chọn file">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+
+                <div class="mb-3.5 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-[11px] font-bold text-slate-700 dark:text-[#FAFAFA] uppercase tracking-wider" data-i18n="stagingPresetLabel">
+                            Quy chuẩn định dạng áp dụng:
+                        </label>
+                        <button type="button" id="btnStagingCreateCustom" class="text-[11px] font-semibold text-sky-600 dark:text-[#60A5FA] hover:text-sky-700 dark:hover:text-[#93C5FD] hover:underline flex items-center gap-1 cursor-pointer">
+                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                            <span data-i18n="btnStagingCreateCustom">Tạo quy chuẩn tùy chỉnh</span>
+                        </button>
+                    </div>
+
+                    <!-- Active Preset Card (Compact) -->
+                    <div id="stagingActivePresetCard" class="p-2.5 sm:p-3 rounded-lg border border-sky-300 dark:border-[#2E2E32] bg-sky-50/50 dark:bg-[#18181B] transition shadow-xs">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="min-w-0 flex-1 flex items-center gap-2">
+                                <span id="stagingPresetTypeBadge" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-600 text-white badge-preset-system shrink-0">Mặc định</span>
+                                <h4 id="stagingPresetName" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-[#FAFAFA] truncate">Trường CNTT & TT (CICT)</h4>
+                            </div>
+                            <button type="button" id="btnOpenPresetModalFromStaging" class="shrink-0 px-2.5 py-1 rounded-md border border-sky-300 dark:border-[#27272A] hover:bg-sky-100 dark:hover:bg-[#27272A] text-sky-700 dark:text-[#E4E4E7] text-xs font-semibold flex items-center gap-1 cursor-pointer transition">
+                                <span data-i18n="btnChangePreset">Đổi quy chuẩn</span>
+                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            </button>
+                        </div>
+
+                        <!-- Specs Tags (Margins, Font, Headings, Citation) -->
+                        <div class="flex flex-wrap items-center gap-1.5 mt-2.5 pt-2 border-t border-sky-200/60 dark:border-[#2E2E32] text-[11px] text-slate-700 dark:text-[#D4D4D8]">
+                            <span id="stagingPresetMarginSpec" class="staging-spec-chip inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-[#202024] border border-sky-200 dark:border-[#2E2E32]">
+                                <svg class="w-3 h-3 text-sky-500 dark:text-[#A1A1AA] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+                                <span class="font-semibold text-slate-800 dark:text-[#D4D4D8]">Lề:</span>
+                                <span>Trái 3.5cm • Trên 2.5cm • Dưới 2.5cm • Phải 2.0cm</span>
+                            </span>
+                            <span id="stagingPresetFontSpec" class="staging-spec-chip inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-[#202024] border border-sky-200 dark:border-[#2E2E32]">
+                                <svg class="w-3 h-3 text-sky-500 dark:text-[#A1A1AA] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                                <span class="font-semibold text-slate-800 dark:text-[#D4D4D8]">Chính văn:</span>
+                                <span>Times New Roman 13pt (1.2 line)</span>
+                            </span>
+                            <span id="stagingPresetH1Spec" class="staging-spec-chip inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-[#202024] border border-sky-200 dark:border-[#2E2E32]">
+                                <span class="spec-dot w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0"></span>
+                                <span class="font-semibold text-slate-800 dark:text-[#D4D4D8]">Heading 1:</span>
+                                <span>14pt In hoa Đậm (Giữa)</span>
+                            </span>
+                            <span id="stagingPresetH2Spec" class="staging-spec-chip inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-[#202024] border border-sky-200 dark:border-[#2E2E32]">
+                                <span class="spec-dot w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0"></span>
+                                <span class="font-semibold text-slate-800 dark:text-[#D4D4D8]">Heading 2:</span>
+                                <span>13pt Đậm (Trái)</span>
+                            </span>
+                            <span id="stagingPresetH3Spec" class="staging-spec-chip inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-[#202024] border border-sky-200 dark:border-[#2E2E32]">
+                                <span class="spec-dot w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0"></span>
+                                <span class="font-semibold text-slate-800 dark:text-[#D4D4D8]">Heading 3:</span>
+                                <span>13pt Đậm</span>
+                            </span>
+                            <span id="stagingPresetCitationSpec" class="staging-spec-chip inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-[#202024] border border-sky-200 dark:border-[#2E2E32]">
+                                <span class="spec-dot w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0"></span>
+                                <span class="font-semibold text-slate-800 dark:text-[#D4D4D8]">Trích dẫn:</span>
+                                <span>IEEE</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Inspection Scope Checkboxes -->
+                <div class="mb-4 pt-1">
+                    <label class="block text-[11px] font-bold text-slate-700 dark:text-[#FAFAFA] uppercase tracking-wider mb-2" data-i18n="stagingScopeLabel">
+                        Nội dung kiểm tra:
+                    </label>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label class="scope-choice-card flex items-start gap-2.5 p-2.5 rounded-lg border border-slate-200 dark:border-[#27272A] hover:border-sky-300 dark:hover:border-[#3F3F46] bg-slate-50/50 dark:bg-[#18181B] cursor-pointer transition select-none">
+                            <input type="checkbox" id="chkScopeFormat" checked class="mt-0.5 rounded border-slate-300 dark:border-[#3F3F46] dark:bg-[#18181B] text-sky-600 focus:ring-sky-500 w-4 h-4 cursor-pointer">
+                            <div class="min-w-0 flex-1">
+                                <div class="scope-title text-xs font-semibold text-slate-900 dark:text-[#FAFAFA]" data-i18n="checkScopeFormat">Kiểm tra định dạng</div>
+                                <div class="scope-desc text-[11px] text-slate-500 dark:text-[#71717A] leading-tight mt-0.5" data-i18n="checkScopeFormatDesc">Lề trang, phông chữ, đề mục Styles, bảng & hình</div>
+                            </div>
+                        </label>
+                        <label class="scope-choice-card flex items-start gap-2.5 p-2.5 rounded-lg border border-slate-200 dark:border-[#27272A] hover:border-sky-300 dark:hover:border-[#3F3F46] bg-slate-50/50 dark:bg-[#18181B] cursor-pointer transition select-none">
+                            <input type="checkbox" id="chkScopeCitation" checked class="mt-0.5 rounded border-slate-300 dark:border-[#3F3F46] dark:bg-[#18181B] text-sky-600 focus:ring-sky-500 w-4 h-4 cursor-pointer">
+                            <div class="min-w-0 flex-1">
+                                <div class="scope-title text-xs font-semibold text-slate-900 dark:text-[#FAFAFA]" data-i18n="checkScopeCitation">Đối soát trích dẫn nguồn</div>
+                                <div class="scope-desc text-[11px] text-slate-500 dark:text-[#71717A] leading-tight mt-0.5" data-i18n="checkScopeCitationDesc">Đối chiếu trích dẫn trong bài và danh mục tham khảo</div>
+                            </div>
+                        </label>
+                    </div>
+                    <div id="scopeValidationWarning" class="hidden mt-2 text-[11px] font-semibold text-rose-500 dark:text-[#F87171] flex items-center gap-1">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                        <span data-i18n="alertSelectAtLeastOneScope">Vui lòng chọn ít nhất một nội dung kiểm tra.</span>
+                    </div>
+                </div>
+
+                <div class="flex flex-col sm:flex-row items-center gap-2">
+                    <button id="btnStartInspection" type="button" class="btn btn-primary w-full py-2.5 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer shadow-sm">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        <span data-i18n="btnStartInspection">Bắt đầu quét kiểm tra</span>
+                    </button>
+                    <button id="btnChangeStagedFile" type="button" class="btn w-full sm:w-auto py-2.5 px-3 text-xs text-slate-600 dark:text-[#E4E4E7] whitespace-nowrap cursor-pointer" data-i18n="btnChangeStagedFile">
+                        Chọn file khác
+                    </button>
+                </div>
+            </div>
+
+            <!-- Academic Feature Pills -->
+            <div id="featCardsContainer" class="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 max-w-3xl w-full mt-6 sm:mt-8 text-center text-xs">
+                <div class="feat-card p-3 bg-white dark:bg-[#121215] rounded-lg border border-slate-200 dark:border-[#27272A]">
+                    <div class="feat-title font-semibold text-slate-800 dark:text-[#F4F4F5]" data-i18n="featStyleTitle">Cây phân cấp Styles</div>
+                    <div class="feat-desc text-[11px] text-slate-500 dark:text-[#71717A] mt-0.5" data-i18n="featStyleDesc">Kiểm tra Normal vs Heading 1-3</div>
+                </div>
+                <div class="feat-card p-3 bg-white dark:bg-[#121215] rounded-lg border border-slate-200 dark:border-[#27272A]">
+                    <div class="feat-title font-semibold text-slate-800 dark:text-[#F4F4F5]" data-i18n="featMarginTitle">Căn lề đóng gáy</div>
+                    <div class="feat-desc text-[11px] text-slate-500 dark:text-[#71717A] mt-0.5" data-i18n="featMarginDesc">Kiểm tra lề 4 phía và dãn dòng</div>
+                </div>
+                <div class="feat-card p-3 bg-white dark:bg-[#121215] rounded-lg border border-slate-200 dark:border-[#27272A]">
+                    <div class="feat-title font-semibold text-slate-800 dark:text-[#F4F4F5]" data-i18n="featCitationTitle">Đối soát Trích dẫn</div>
+                    <div class="feat-desc text-[11px] text-slate-500 dark:text-[#71717A] mt-0.5" data-i18n="featCitationDesc">Đối chiếu trích dẫn IEEE / APA</div>
+                </div>
+                <div class="feat-card p-3 bg-white dark:bg-[#121215] rounded-lg border border-slate-200 dark:border-[#27272A]">
+                    <div class="feat-title font-semibold text-slate-800 dark:text-[#F4F4F5]" data-i18n="featAutofixTitle">AutoFix chuẩn hóa</div>
+                    <div class="feat-desc text-[11px] text-slate-500 dark:text-[#71717A] mt-0.5" data-i18n="featAutofixDesc">Tự động sửa Styles và tải về file mới</div>
+                </div>
+            </div>
+
+
+        </section>
+
+        <!-- Inspection Results Screen: Dual-pane split workspace -->
+        <section id="resultsScreen" class="hidden flex-1 flex flex-col gap-3 sm:gap-3.5 lg:h-[calc(100vh-5.5rem)] lg:min-h-[600px] overflow-hidden">
+            <!-- Header bar for current active document -->
+            <div class="bg-white dark:bg-[#121215] p-3 sm:p-3.5 rounded-lg border border-slate-200 dark:border-[#27272A] flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                        <h2 id="docFileName" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-[#FAFAFA] truncate">BaoCao.docx</h2>
+                        <span id="inspectionStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-bold">...</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs text-slate-500 dark:text-[#A1A1AA] mt-1">
+                        <!-- Unified Preset Trigger on Document Header -->
+                        <button id="btnOpenPresetModal" class="font-semibold text-sky-700 dark:text-[#A1A1AA] hover:underline flex items-center gap-1 cursor-pointer">
+                            <span data-i18n="presetLabel">Quy chuẩn</span>:
+                            <span id="docPresetName">Trường CNTT & TT</span>
+                            <svg class="w-3 h-3 text-slate-400 dark:text-[#71717A]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                        </button>
+                        <span>•</span>
+                        <span id="docFileSize" class="dark:text-[#71717A]">0 KB</span>
+                        <span>•</span>
+                        <span class="text-rose-600 dark:text-[#F87171] font-semibold"><span id="summaryErrorsCount">0</span> <span data-i18n="errorsLabel">lỗi</span></span>
+                        <span>•</span>
+                        <span class="text-amber-600 dark:text-[#FBBF24] font-semibold"><span id="summaryWarningsCount">0</span> <span data-i18n="warningsLabel">cảnh báo</span></span>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <button id="btnAutoFix" class="btn btn-primary" data-i18n="btnAutoFix">Tự động sửa lỗi</button>
+                    <button id="btnAutoFixStylesOnly" class="btn text-slate-700 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-[#FAFAFA] border border-slate-300 dark:border-[#27272A] hover:bg-slate-100 dark:hover:bg-[#18181B]" title="Chỉ cấu hình Styles và Danh mục đa cấp (Multilevel list) vào file, giữ nguyên 100% nội dung văn bản" data-i18n="btnAutoFixStylesOnly">Chỉ chuẩn hóa Styles</button>
+                    <button id="btnOpenHeadingNumbering" class="btn" title="Tùy chọn phong cách đánh số đề mục" data-i18n="btnHeadingNumbering">Đánh số đề mục</button>
+                    <button id="btnDownloadFixed" class="hidden btn btn-success" data-i18n="btnDownloadFixed">Tải file đã sửa</button>
+                    <button id="btnDownloadAnnotated" class="btn flex items-center gap-1.5" data-i18n="btnDownloadAnnotated">
+                        <svg class="w-3.5 h-3.5 text-sky-600 dark:text-[#A1A1AA]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z"/></svg>
+                        <span data-i18n="btnDownloadAnnotated">Tải bản nhận xét lỗi</span>
+                    </button>
+                    <label for="fileInput" class="btn cursor-pointer" data-i18n="btnChangeFile">Đổi file</label>
+                </div>
+            </div>
+
+            <!-- Mobile View Switcher (Visible only on screens < 1024px) -->
+            <div id="mobileViewSwitcher" class="lg:hidden flex bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#27272A] rounded-lg overflow-hidden shrink-0">
+                <button id="tabBtnPreview" class="mobile-tab-btn active-tab" data-i18n="mobileTabPreview">Xem trước văn bản</button>
+                <button id="tabBtnIssues" class="mobile-tab-btn" data-i18n="mobileTabIssues">Danh sách vấn đề</button>
+            </div>
+
+            <!-- Two-column workspace: Left = Document A4 Canvas, Right = Editorial Issue Reviewer -->
+            <div id="dualPaneWorkspace" class="dual-pane-workspace flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 overflow-hidden">
+
+                <!-- Left Column: Full Document Preview A4 Canvas (7 cols on desktop) -->
+                <div id="previewColumn" class="lg:col-span-7 flex flex-col h-full min-h-0 bg-white dark:bg-[#121215] rounded-lg border border-slate-200 dark:border-[#27272A] overflow-hidden">
+                    <!-- Preview Bar Header -->
+                    <div class="bg-slate-50 dark:bg-[#121215] px-3 sm:px-4 py-2 border-b border-slate-200 dark:border-[#27272A] flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-[#FAFAFA] shrink-0">
+                        <div class="flex items-center gap-2">
+                            <span data-i18n="previewHeaderTitle">Xem trước văn bản (Trang A4)</span>
+                        </div>
+                        <span class="text-[11px] text-slate-400 dark:text-[#71717A] font-normal hidden sm:inline" data-i18n="previewHeaderHint">Bấm vào bất kỳ lỗi nào bên phải để cuộn tới vị trí trên văn bản</span>
+                    </div>
+
+                    <!-- Canvas Wrapper: Scrollable area with authentic A4 sheet -->
+                    <div class="flex-1 min-h-0 p-3 sm:p-5 overflow-y-auto bg-slate-100/70 dark:bg-[#161619]" id="documentPreviewWrapper">
+                        <!-- Margin diagnostic bar -->
+                        <div id="previewMarginDiagnostic" class="max-w-[820px] mx-auto mb-3 px-3 py-1.5 rounded text-[11px] font-mono bg-white dark:bg-[#18181B] border border-slate-200 dark:border-[#27272A] flex items-center justify-between text-slate-500 dark:text-[#D4D4D8]">
+                            <!-- Populated dynamically with margin checks -->
+                        </div>
+
+                        <!-- A4 Document Sheet -->
+                        <div id="documentPreviewContent" class="document-a4-sheet space-y-3.5">
+                            <!-- Populated with full document elements (headings, body paragraphs, tables, captions) -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column: Editorial Issue Reviewer Panel (5 cols on desktop) -->
+                <div id="issuesColumn" class="lg:col-span-5 flex flex-col h-full min-h-0 bg-white dark:bg-[#0F0F12] rounded-lg border border-slate-200 dark:border-[#27272A] overflow-hidden">
+                    <div class="p-3 border-b border-slate-200 dark:border-[#27272A] bg-slate-50 dark:bg-[#0F0F12] shrink-0">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-bold text-slate-700 dark:text-[#FAFAFA]" data-i18n="issuesHeaderTitle">Chi tiết vấn đề phát hiện</span>
+                            <span id="filteredCountLabel" class="text-xs font-semibold text-sky-600 dark:text-[#A1A1AA]">0 vấn đề</span>
+                        </div>
+                        <!-- Category Filter Tabs -->
+                        <div class="flex flex-wrap gap-1 mb-2.5">
+                            <button data-category="ALL" class="filter-btn active-filter" data-i18n="filterAll">Tất cả</button>
+                            <button data-category="PAGE_MARGIN" class="filter-btn" data-i18n="filterPageMargin">Lề trang</button>
+                            <button data-category="TYPOGRAPHY" class="filter-btn" data-i18n="filterTypography">Phông chữ</button>
+                            <button data-category="HEADING" class="filter-btn" data-i18n="filterHeading">Đề mục</button>
+                            <button data-category="CAPTION" class="filter-btn" data-i18n="filterCaption">Bảng & Hình</button>
+                            <button data-category="CITATION" class="filter-btn" data-i18n="filterCitation">Trích dẫn</button>
+                        </div>
+                        <!-- Selective AutoFix Toolbar -->
+                        <div class="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-[#27272A] text-xs">
+                            <div class="flex items-center gap-1.5">
+                                <input type="checkbox" id="chkSelectAllIssues" checked class="cursor-pointer rounded border-slate-300 dark:border-[#3F3F46] dark:bg-[#18181B] text-sky-600 focus:ring-sky-500">
+                                <label for="chkSelectAllIssues" class="cursor-pointer font-medium select-none text-[11px] text-slate-700 dark:text-[#D4D4D8]" data-i18n="selectAllLabel">Chọn tất cả</label>
+                            </div>
+                            <div class="flex items-center gap-1">
+                                <button id="btnDeselectAllIssues" type="button" class="px-1.5 py-0.5 text-[10px] text-slate-500 hover:text-slate-800 dark:text-[#71717A] dark:hover:text-[#FAFAFA] rounded hover:bg-slate-200/50 dark:hover:bg-[#18181B] transition" data-i18n="btnDeselectAll">Bỏ chọn</button>
+                                <span class="text-slate-300 dark:text-[#3F3F46]">•</span>
+                                <button id="btnSelectErrorsOnly" type="button" class="px-1.5 py-0.5 text-[10px] text-rose-600 dark:text-[#F87171] hover:underline transition" data-i18n="btnSelectErrorsOnly">Chỉ chọn Lỗi</button>
+                                <span class="text-slate-300 dark:text-[#3F3F46]">•</span>
+                                <span id="selectedIssuesCountBadge" class="text-[11px] font-semibold text-sky-600 dark:text-[#A1A1AA]">0/0</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Issues List Container -->
+                    <div id="issuesListContainer" class="flex-1 min-h-0 p-3 space-y-2 overflow-y-auto">
+                        <!-- Populated dynamically -->
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- Dedicated Full-Page History Screen -->
+        <section id="historyScreen" class="hidden flex-1 flex flex-col w-full py-2 space-y-4">
+            <!-- Header bar for History page -->
+            <div class="bg-white dark:bg-[#121215] p-4 sm:p-5 rounded-xl border border-slate-200 dark:border-[#27272A] shadow-xs flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-sky-50 dark:bg-[#18181B] border border-transparent dark:border-[#27272A] flex items-center justify-center text-sky-600 dark:text-[#A1A1AA] shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-[#FAFAFA]" data-i18n="historyTitle">Lịch sử kiểm tra tài liệu</h2>
+                        <p class="text-xs text-slate-500 dark:text-[#71717A] mt-0.5" data-i18n="historySubtitle">Danh sách các tài liệu đã được kiểm tra và chuẩn hóa trên thiết bị này</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="btnHistoryBackToHome" class="btn btn-primary flex items-center gap-1.5 cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                        <span>Kiểm tra tài liệu mới</span>
+                    </button>
+                    <button id="btnHistoryClearAll" class="btn text-rose-600 dark:text-[#F87171] hover:bg-rose-50 dark:hover:bg-[#18181B] border-rose-200 dark:border-[#27272A] flex items-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                        <span>Xóa tất cả</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stats & Storage summary bar -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div class="bg-white dark:bg-[#121215] p-3.5 rounded-xl border border-slate-200 dark:border-[#27272A]">
+                    <div class="text-[11px] text-slate-500 dark:text-[#71717A] font-medium">Tổng số tài liệu</div>
+                    <div id="historyTotalCountText" class="text-lg font-bold text-slate-900 dark:text-[#FAFAFA] mt-0.5">0 tài liệu</div>
+                </div>
+                <div class="bg-white dark:bg-[#121215] p-3.5 rounded-xl border border-slate-200 dark:border-[#27272A]">
+                    <div class="text-[11px] text-slate-500 dark:text-[#71717A] font-medium">Bộ nhớ lưu trữ</div>
+                    <div id="historyStorageUsageDetailText" class="text-lg font-bold text-slate-900 dark:text-[#FAFAFA] mt-0.5">0 KB</div>
+                </div>
+                <div class="bg-white dark:bg-[#121215] p-3.5 rounded-xl border border-slate-200 dark:border-[#27272A] col-span-2 sm:col-span-1">
+                    <div class="text-[11px] text-slate-500 dark:text-[#71717A] font-medium">Trạng thái lưu trữ</div>
+                    <div class="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        <span>Lưu an toàn trên trình duyệt</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- History Items Grid / List Container -->
+            <div id="historyPageListContainer" class="space-y-3">
+                <!-- Dynamically populated -->
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Left Navigation Slide-Over Drawer -->
+    <div id="navDrawer" class="hidden fixed inset-0 z-50 overflow-hidden">
+        <!-- Backdrop overlay -->
+        <div id="navDrawerBackdrop" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-300"></div>
+
+        <div class="fixed inset-y-0 left-0 max-w-xs w-full bg-white dark:bg-slate-800 shadow-2xl flex flex-col z-10 border-r border-slate-200 dark:border-slate-700 transition-transform duration-300">
+            <!-- Drawer Header -->
+            <div class="p-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between bg-slate-50 dark:bg-slate-900/50">
+                <div class="flex items-center gap-2.5">
+                    <img src="/assets/ctu_logo.png" alt="Logo CTU" class="w-7 h-7 object-contain">
+                    <div>
+                        <h2 class="font-bold text-xs text-slate-900 dark:text-white">Đại học Cần Thơ</h2>
+                        <p class="text-[10px] text-slate-500 dark:text-slate-400">Kiểm tra Định dạng Văn bản</p>
+                    </div>
+                </div>
+                <button id="btnCloseNavDrawer" class="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-700 transition" aria-label="Đóng menu">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <!-- Drawer Navigation Items -->
+            <div class="p-3 space-y-1">
+                <button id="drawerBtnHome" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-950/50 hover:text-sky-700 dark:hover:text-sky-400 transition text-left cursor-pointer">
+                    <svg class="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+                    </svg>
+                    <span data-i18n="navHome">Trang chủ</span>
+                </button>
+
+                <button id="drawerBtnHistory" class="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-950/50 hover:text-sky-700 dark:hover:text-sky-400 transition text-left cursor-pointer">
+                    <div class="flex items-center gap-3">
+                        <svg class="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                        <span data-i18n="navHistory">Lịch sử kiểm tra</span>
+                    </div>
+                    <span id="drawerHistoryBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">0</span>
+                </button>
+            </div>
+
+            <!-- History Storage & Quick Clear section inside Drawer -->
+            <div class="mt-auto p-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 text-xs">
+                <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 text-[11px] mb-1.5">
+                    <span data-i18n="historyStorageLabel">Dung lượng đã chiếm:</span>
+                    <span id="drawerStorageUsage" class="font-mono font-medium text-slate-700 dark:text-slate-300">0 KB</span>
+                </div>
+                <div class="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-1.5 mb-3 overflow-hidden">
+                    <div id="drawerStorageBar" class="bg-sky-600 h-1.5 rounded-full" style="width: 2%"></div>
+                </div>
+                <button id="drawerBtnClearHistory" class="w-full py-1.5 px-3 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-rose-300 dark:hover:border-rose-700 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 text-[11px] font-medium transition flex items-center justify-center gap-1.5 bg-white dark:bg-slate-800 cursor-pointer">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                    <span data-i18n="btnClearAllHistory">Xóa tất cả lịch sử</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Unified Presets Selector -->
+    <div id="presetModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-white dark:bg-slate-800 rounded-xl max-w-lg w-full shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden text-slate-800 dark:text-slate-100">
+            <div class="p-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between bg-slate-50 dark:bg-slate-900/50">
+                <h3 class="font-bold text-sm text-slate-900 dark:text-white" data-i18n="presetModalTitle">Chọn Bộ Quy Chuẩn Định Dạng</h3>
+                <button id="btnClosePresetModal" class="text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white p-1" data-i18n="btnClose">Đóng</button>
+            </div>
+            <div class="p-4 sm:p-5 space-y-4 text-xs max-h-[75vh] overflow-y-auto">
+                <!-- System Presets Section -->
+                <div>
+                    <h4 class="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2" data-i18n="presetSystemSection">Quy chuẩn mặc định các Khoa / Trường</h4>
+                    <div id="systemPresetsListContainer" class="space-y-1.5">
+                        <!-- Populated dynamically -->
+                    </div>
+                </div>
+
+                <!-- Custom Presets Section -->
+                <div class="pt-3 border-t border-slate-200 dark:border-slate-700">
+                    <div class="flex items-center justify-between mb-2">
+                        <h4 class="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider" data-i18n="presetCustomSection">Quy chuẩn tùy chỉnh của bạn</h4>
+                        <button id="btnOpenCreateCustomPreset" type="button" class="text-xs text-sky-600 dark:text-sky-400 hover:underline font-semibold" data-i18n="btnCreateCustomPreset">+ Tạo quy chuẩn mới</button>
+                    </div>
+                    <div id="customPresetsListContainer" class="space-y-1.5">
+                        <!-- Populated dynamically -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Custom Preset Editor -->
+    <div id="customPresetModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-white dark:bg-[#121215] rounded-xl max-w-2xl w-full shadow-2xl border border-slate-200 dark:border-[#27272A] overflow-hidden text-slate-800 dark:text-[#FAFAFA] my-6 flex flex-col max-h-[90vh]">
+            <div class="p-4 border-b border-slate-200 dark:border-[#27272A] flex items-center justify-between bg-slate-50 dark:bg-[#18181B] shrink-0">
+                <h3 class="font-bold text-sm text-slate-900 dark:text-[#FAFAFA]" data-i18n="customPresetTitle">Tạo Bộ Quy Chuẩn Tùy Chỉnh</h3>
+                <button type="button" id="btnCloseCustomPreset" class="text-xs text-slate-500 hover:text-slate-800 dark:text-[#A1A1AA] dark:hover:text-[#FAFAFA] p-1 cursor-pointer" data-i18n="btnClose">Đóng</button>
+            </div>
+            <form id="formCustomPreset" class="flex flex-col flex-1 min-h-0">
+                <div class="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1">
+                    <!-- Preset Name -->
+                    <div>
+                        <label class="block font-semibold text-slate-700 dark:text-[#FAFAFA] mb-1" data-i18n="cpNameLabel">Tên quy chuẩn:</label>
+                        <input type="text" id="cpName" required placeholder="Ví dụ: Quy chuẩn Luận văn Thầy Nam 2026" data-i18n-placeholder="cpNamePlaceholder" class="w-full p-2 border border-slate-300 dark:border-[#27272A] rounded bg-white dark:bg-[#18181B] text-slate-800 dark:text-[#FAFAFA] text-xs">
+                    </div>
+
+                    <!-- Section 1: Page Margins -->
+                    <div class="p-3 rounded-lg border border-slate-200 dark:border-[#27272A] bg-slate-50/50 dark:bg-[#141417]">
+                        <div class="font-bold text-slate-700 dark:text-[#FAFAFA] mb-2 flex items-center gap-1.5" data-i18n="cpSectionMargins">
+                            <svg class="w-3.5 h-3.5 text-slate-500 dark:text-[#A1A1AA]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+                            <span>1. Căn lề trang (cm)</span>
+                        </div>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                            <div>
+                                <label class="block text-slate-500 dark:text-[#A1A1AA] mb-1 text-[11px]" data-i18n="cpTopMarginLabel">Lề Trên (cm)</label>
+                                <input type="number" step="0.1" id="cpTopMargin" value="2.5" class="w-full p-1.5 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#18181B] text-slate-800 dark:text-[#FAFAFA] rounded text-xs text-center font-semibold">
+                            </div>
+                            <div>
+                                <label class="block text-slate-500 dark:text-[#A1A1AA] mb-1 text-[11px]" data-i18n="cpBottomMarginLabel">Lề Dưới (cm)</label>
+                                <input type="number" step="0.1" id="cpBottomMargin" value="2.5" class="w-full p-1.5 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#18181B] text-slate-800 dark:text-[#FAFAFA] rounded text-xs text-center font-semibold">
+                            </div>
+                            <div>
+                                <label class="block text-slate-500 dark:text-[#A1A1AA] mb-1 text-[11px]" data-i18n="cpLeftMarginLabel">Lề Trái (cm)</label>
+                                <input type="number" step="0.1" id="cpLeftMargin" value="3.5" class="w-full p-1.5 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#18181B] text-slate-800 dark:text-[#FAFAFA] rounded text-xs text-center font-semibold">
+                            </div>
+                            <div>
+                                <label class="block text-slate-500 dark:text-[#A1A1AA] mb-1 text-[11px]" data-i18n="cpRightMarginLabel">Lề Phải (cm)</label>
+                                <input type="number" step="0.1" id="cpRightMargin" value="2.0" class="w-full p-1.5 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#18181B] text-slate-800 dark:text-[#FAFAFA] rounded text-xs text-center font-semibold">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Section 2: Body Text (Chính văn) -->
+                    <div class="p-3 rounded-lg border border-slate-200 dark:border-[#27272A] bg-slate-50/50 dark:bg-[#141417]">
+                        <div class="font-bold text-slate-700 dark:text-[#FAFAFA] mb-2 flex items-center gap-1.5" data-i18n="cpSectionBody">
+                            <svg class="w-3.5 h-3.5 text-slate-500 dark:text-[#A1A1AA]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                            <span>2. Định dạng Chính văn (Normal / Body)</span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div>
+                                <label class="block text-slate-500 dark:text-[#A1A1AA] mb-1 text-[11px]" data-i18n="cpFontLabel">Phông chữ</label>
+                                <select id="cpFontName" class="w-full p-1.5 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#18181B] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                    <option value="Times New Roman">Times New Roman</option>
+                                    <option value="Arial">Arial</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-slate-500 dark:text-[#A1A1AA] mb-1 text-[11px]" data-i18n="cpFontSizeLabel">Cỡ chữ chính (pt)</label>
+                                <input type="number" step="0.5" id="cpFontSize" value="13.0" class="w-full p-1.5 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#18181B] text-slate-800 dark:text-[#FAFAFA] rounded text-xs text-center font-semibold">
+                            </div>
+                            <div>
+                                <label class="block text-slate-500 dark:text-[#A1A1AA] mb-1 text-[11px]" data-i18n="cpLineSpacingLabel">Dãn dòng (lines)</label>
+                                <input type="number" step="0.1" id="cpLineSpacing" value="1.2" class="w-full p-1.5 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#18181B] text-slate-800 dark:text-[#FAFAFA] rounded text-xs text-center font-semibold">
+                            </div>
+                            <div>
+                                <label class="block text-slate-500 dark:text-[#A1A1AA] mb-1 text-[11px]" data-i18n="cpFirstLineIndent">Thụt đầu dòng (cm)</label>
+                                <input type="number" step="0.1" id="cpFirstLineIndent" value="0.0" class="w-full p-1.5 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#18181B] text-slate-800 dark:text-[#FAFAFA] rounded text-xs text-center font-semibold">
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label class="block text-slate-500 dark:text-[#A1A1AA] mb-1 text-[11px]" data-i18n="cpAlignment">Căn lề đoạn văn</label>
+                                <select id="cpBodyAlignment" class="w-full p-1.5 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#18181B] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                    <option value="JUSTIFY">Căn đều 2 bên (Justified)</option>
+                                    <option value="LEFT">Căn trái (Left)</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Section 3: Headings (Tiêu đề các cấp) -->
+                    <div class="p-3 rounded-lg border border-slate-200 dark:border-[#27272A] bg-slate-50/50 dark:bg-[#141417] space-y-3">
+                        <div class="flex items-center justify-between pb-1 border-b border-slate-200 dark:border-[#27272A]">
+                            <div class="font-bold text-slate-700 dark:text-[#FAFAFA] flex items-center gap-1.5" data-i18n="cpSectionHeadings">
+                                <svg class="w-3.5 h-3.5 text-slate-500 dark:text-[#A1A1AA]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16"/></svg>
+                                <span>3. Định dạng Đề mục / Tiêu đề (Headings)</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <label for="cpHeadingLevelsCount" class="text-[11px] font-semibold text-slate-600 dark:text-[#A1A1AA] whitespace-nowrap" data-i18n="cpLevelsCountLabel">Số cấp quy định:</label>
+                                <select id="cpHeadingLevelsCount" class="p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs font-semibold">
+                                    <option value="1">1 cấp (Heading 1)</option>
+                                    <option value="2">2 cấp (Heading 1 - 2)</option>
+                                    <option value="3" selected>3 cấp (Heading 1 - 3)</option>
+                                    <option value="4">4 cấp (Heading 1 - 4)</option>
+                                    <option value="5">5 cấp (Heading 1 - 5)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Heading 1 (Chương) -->
+                        <div id="cpCardH1" class="p-2.5 rounded bg-white dark:bg-[#18181B] border border-slate-200 dark:border-[#2E2E32]">
+                            <div class="font-semibold text-slate-800 dark:text-[#FAFAFA] mb-1.5 text-[11px] flex items-center justify-between">
+                                <span data-i18n="cpH1Title">Tiêu đề cấp 1 (Heading 1 / Chương)</span>
+                                <span class="text-[10px] text-slate-400 dark:text-[#71717A]">Ví dụ: CHƯƠNG 1. TỔNG QUAN</span>
+                            </div>
+                            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 items-center">
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Phông chữ</label>
+                                    <select id="cpH1Font" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                        <option value="Times New Roman">Times New Roman</option>
+                                        <option value="Arial">Arial</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Cỡ chữ (pt)</label>
+                                    <input type="number" step="0.5" id="cpH1Size" value="14.0" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs text-center font-semibold">
+                                </div>
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Căn lề</label>
+                                    <select id="cpH1Align" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                        <option value="CENTER">Căn giữa</option>
+                                        <option value="LEFT">Căn trái</option>
+                                    </select>
+                                </div>
+                                <div class="flex items-center gap-1.5 pt-3">
+                                    <input type="checkbox" id="cpH1Bold" checked class="rounded border-slate-300 dark:border-[#27272A] text-slate-800 focus:ring-0">
+                                    <label for="cpH1Bold" class="text-slate-700 dark:text-[#FAFAFA] text-[11px] cursor-pointer" data-i18n="cpBold">In đậm</label>
+                                </div>
+                                <div class="flex items-center gap-1.5 pt-3">
+                                    <input type="checkbox" id="cpH1Uppercase" checked class="rounded border-slate-300 dark:border-[#27272A] text-slate-800 focus:ring-0">
+                                    <label for="cpH1Uppercase" class="text-slate-700 dark:text-[#FAFAFA] text-[11px] cursor-pointer" data-i18n="cpUppercase">In hoa toàn bộ</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Heading 2 (Mục 1.1) -->
+                        <div id="cpCardH2" class="p-2.5 rounded bg-white dark:bg-[#18181B] border border-slate-200 dark:border-[#2E2E32]">
+                            <div class="font-semibold text-slate-800 dark:text-[#FAFAFA] mb-1.5 text-[11px] flex items-center justify-between">
+                                <span data-i18n="cpH2Title">Tiêu đề cấp 2 (Heading 2 / Đề mục 1.1)</span>
+                                <span class="text-[10px] text-slate-400 dark:text-[#71717A]">Ví dụ: 1.1. CƠ SỞ LÝ THUYẾT</span>
+                            </div>
+                            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 items-center">
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Phông chữ</label>
+                                    <select id="cpH2Font" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                        <option value="Times New Roman">Times New Roman</option>
+                                        <option value="Arial">Arial</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Cỡ chữ (pt)</label>
+                                    <input type="number" step="0.5" id="cpH2Size" value="13.0" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs text-center font-semibold">
+                                </div>
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Căn lề</label>
+                                    <select id="cpH2Align" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                        <option value="LEFT">Căn trái</option>
+                                        <option value="CENTER">Căn giữa</option>
+                                    </select>
+                                </div>
+                                <div class="flex items-center gap-1.5 pt-3">
+                                    <input type="checkbox" id="cpH2Bold" checked class="rounded border-slate-300 dark:border-[#27272A] text-slate-800 focus:ring-0">
+                                    <label for="cpH2Bold" class="text-slate-700 dark:text-[#FAFAFA] text-[11px] cursor-pointer" data-i18n="cpBold">In đậm</label>
+                                </div>
+                                <div class="flex items-center gap-1.5 pt-3">
+                                    <input type="checkbox" id="cpH2Uppercase" checked class="rounded border-slate-300 dark:border-[#27272A] text-slate-800 focus:ring-0">
+                                    <label for="cpH2Uppercase" class="text-slate-700 dark:text-[#FAFAFA] text-[11px] cursor-pointer" data-i18n="cpUppercase">In hoa</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Heading 3 (Mục 1.1.1) -->
+                        <div id="cpCardH3" class="p-2.5 rounded bg-white dark:bg-[#18181B] border border-slate-200 dark:border-[#2E2E32]">
+                            <div class="font-semibold text-slate-800 dark:text-[#FAFAFA] mb-1.5 text-[11px] flex items-center justify-between">
+                                <span data-i18n="cpH3Title">Tiêu đề cấp 3 (Heading 3 / Đề mục 1.1.1)</span>
+                                <span class="text-[10px] text-slate-400 dark:text-[#71717A]">Ví dụ: 1.1.1. Phương pháp phân tích</span>
+                            </div>
+                            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 items-center">
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Phông chữ</label>
+                                    <select id="cpH3Font" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                        <option value="Times New Roman">Times New Roman</option>
+                                        <option value="Arial">Arial</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Cỡ chữ (pt)</label>
+                                    <input type="number" step="0.5" id="cpH3Size" value="13.0" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs text-center font-semibold">
+                                </div>
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Căn lề</label>
+                                    <select id="cpH3Align" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                        <option value="LEFT">Căn trái</option>
+                                        <option value="CENTER">Căn giữa</option>
+                                    </select>
+                                </div>
+                                <div class="flex items-center gap-1.5 pt-3">
+                                    <input type="checkbox" id="cpH3Bold" checked class="rounded border-slate-300 dark:border-[#27272A] text-slate-800 focus:ring-0">
+                                    <label for="cpH3Bold" class="text-slate-700 dark:text-[#FAFAFA] text-[11px] cursor-pointer" data-i18n="cpBold">In đậm</label>
+                                </div>
+                                <div class="flex items-center gap-1.5 pt-3">
+                                    <input type="checkbox" id="cpH3Italic" class="rounded border-slate-300 dark:border-[#27272A] text-slate-800 focus:ring-0">
+                                    <label for="cpH3Italic" class="text-slate-700 dark:text-[#FAFAFA] text-[11px] cursor-pointer" data-i18n="cpItalic">In nghiêng</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Heading 4 (Mục 1.1.1.1) -->
+                        <div id="cpCardH4" class="hidden p-2.5 rounded bg-white dark:bg-[#18181B] border border-slate-200 dark:border-[#2E2E32]">
+                            <div class="font-semibold text-slate-800 dark:text-[#FAFAFA] mb-1.5 text-[11px] flex items-center justify-between">
+                                <span data-i18n="cpH4Title">Tiêu đề cấp 4 (Heading 4 / Đề mục 1.1.1.1)</span>
+                                <span class="text-[10px] text-slate-400 dark:text-[#71717A]">Ví dụ: 1.1.1.1. Chi tiết thực nghiệm</span>
+                            </div>
+                            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 items-center">
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Phông chữ</label>
+                                    <select id="cpH4Font" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                        <option value="Times New Roman">Times New Roman</option>
+                                        <option value="Arial">Arial</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Cỡ chữ (pt)</label>
+                                    <input type="number" step="0.5" id="cpH4Size" value="13.0" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs text-center font-semibold">
+                                </div>
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Căn lề</label>
+                                    <select id="cpH4Align" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                        <option value="LEFT">Căn trái</option>
+                                        <option value="CENTER">Căn giữa</option>
+                                    </select>
+                                </div>
+                                <div class="flex items-center gap-1.5 pt-3">
+                                    <input type="checkbox" id="cpH4Bold" checked class="rounded border-slate-300 dark:border-[#27272A] text-slate-800 focus:ring-0">
+                                    <label for="cpH4Bold" class="text-slate-700 dark:text-[#FAFAFA] text-[11px] cursor-pointer" data-i18n="cpBold">In đậm</label>
+                                </div>
+                                <div class="flex items-center gap-1.5 pt-3">
+                                    <input type="checkbox" id="cpH4Italic" checked class="rounded border-slate-300 dark:border-[#27272A] text-slate-800 focus:ring-0">
+                                    <label for="cpH4Italic" class="text-slate-700 dark:text-[#FAFAFA] text-[11px] cursor-pointer" data-i18n="cpItalic">In nghiêng</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Heading 5 (Mục 1.1.1.1.1) -->
+                        <div id="cpCardH5" class="hidden p-2.5 rounded bg-white dark:bg-[#18181B] border border-slate-200 dark:border-[#2E2E32]">
+                            <div class="font-semibold text-slate-800 dark:text-[#FAFAFA] mb-1.5 text-[11px] flex items-center justify-between">
+                                <span data-i18n="cpH5Title">Tiêu đề cấp 5 (Heading 5 / Đề mục 1.1.1.1.1)</span>
+                                <span class="text-[10px] text-slate-400 dark:text-[#71717A]">Ví dụ: 1.1.1.1.1. Bước triển khai con</span>
+                            </div>
+                            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 items-center">
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Phông chữ</label>
+                                    <select id="cpH5Font" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                        <option value="Times New Roman">Times New Roman</option>
+                                        <option value="Arial">Arial</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Cỡ chữ (pt)</label>
+                                    <input type="number" step="0.5" id="cpH5Size" value="13.0" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs text-center font-semibold">
+                                </div>
+                                <div>
+                                    <label class="block text-slate-500 dark:text-[#A1A1AA] mb-0.5 text-[10px]">Căn lề</label>
+                                    <select id="cpH5Align" class="w-full p-1 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#121215] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                        <option value="LEFT">Căn trái</option>
+                                        <option value="CENTER">Căn giữa</option>
+                                    </select>
+                                </div>
+                                <div class="flex items-center gap-1.5 pt-3">
+                                    <input type="checkbox" id="cpH5Bold" class="rounded border-slate-300 dark:border-[#27272A] text-slate-800 focus:ring-0">
+                                    <label for="cpH5Bold" class="text-slate-700 dark:text-[#FAFAFA] text-[11px] cursor-pointer" data-i18n="cpBold">In đậm</label>
+                                </div>
+                                <div class="flex items-center gap-1.5 pt-3">
+                                    <input type="checkbox" id="cpH5Italic" checked class="rounded border-slate-300 dark:border-[#27272A] text-slate-800 focus:ring-0">
+                                    <label for="cpH5Italic" class="text-slate-700 dark:text-[#FAFAFA] text-[11px] cursor-pointer" data-i18n="cpItalic">In nghiêng</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Section 4: Citation Style -->
+                    <div class="p-3 rounded-lg border border-slate-200 dark:border-[#27272A] bg-slate-50/50 dark:bg-[#141417]">
+                        <div class="font-bold text-slate-700 dark:text-[#FAFAFA] mb-2 flex items-center gap-1.5" data-i18n="cpSectionCitation">
+                            <svg class="w-3.5 h-3.5 text-slate-500 dark:text-[#A1A1AA]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+                            <span>4. Kiểu trích dẫn tài liệu tham khảo</span>
+                        </div>
+                        <div>
+                            <select id="cpCitationStyle" class="w-full p-2 border border-slate-300 dark:border-[#27272A] bg-white dark:bg-[#18181B] text-slate-800 dark:text-[#FAFAFA] rounded text-xs">
+                                <option value="IEEE">Chuẩn IEEE (Chỉ số số thứ tự trong ngoặc vuông: [1], [2], [1-3])</option>
+                                <option value="APA">Chuẩn APA (Tác giả, Năm: (Nguyen, 2021), (Tran & Le, 2022))</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-3 border-t border-slate-200 dark:border-[#27272A] flex justify-end gap-2 bg-slate-50 dark:bg-[#18181B] shrink-0">
+                    <button type="button" id="btnCancelCustomPreset" class="btn" data-i18n="btnCancel">Hủy</button>
+                    <button type="submit" class="btn btn-primary" data-i18n="btnSavePreset">Lưu Quy chuẩn</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: Heading Numbering & Prefix Options -->
+    <div id="headingNumberingModal" class="hidden fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+        <div class="bg-white dark:bg-slate-800 rounded-xl max-w-lg w-full shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden text-slate-800 dark:text-slate-100">
+            <div class="p-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between bg-slate-50 dark:bg-slate-900/50">
+                <h3 class="font-bold text-sm text-slate-900 dark:text-white" data-i18n="headingNumberingModalTitle">Tùy chọn Đánh số Tiêu đề</h3>
+                <button id="btnCloseHeadingNumbering" class="text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white p-1" data-i18n="btnClose">Đóng</button>
+            </div>
+            <div class="p-4 sm:p-5 space-y-4 text-xs">
+                <!-- Mode Selection -->
+                <div>
+                    <label class="block font-semibold text-slate-700 dark:text-slate-300 mb-2">Chế độ xử lý đề mục:</label>
+                    <div class="space-y-2">
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="hnMode" id="hnModePreserve" value="preserve" checked class="text-sky-600 focus:ring-sky-500">
+                            <span class="font-medium" data-i18n="hnModePreserve">Giữ nguyên câu chữ gốc (Không tự thêm số/chữ)</span>
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="hnMode" id="hnModeAuto" value="auto" class="text-sky-600 focus:ring-sky-500">
+                            <span class="font-medium" data-i18n="hnModeAuto">Tự động đánh số theo mẫu</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Custom Options (Collapsible / Active when Auto selected) -->
+                <div id="hnAutoConfigPanel" class="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-700 opacity-50 pointer-events-none transition-opacity">
+                    <!-- Prefix -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="font-semibold text-slate-700 dark:text-slate-300" data-i18n="hnPrefixLabel">Tiền tố Cấp 1:</label>
+                            <span class="text-[10px] text-slate-400">Ví dụ: Chương, Phần...</span>
+                        </div>
+                        <input type="text" id="hnPrefixInput" value="Chương" placeholder="Chương / Chapter / Phần..." class="w-full p-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs font-medium">
+                        <!-- Quick Pills -->
+                        <div class="flex flex-wrap gap-1 mt-1.5">
+                            <button type="button" class="hn-quick-pill px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-[10px] font-medium" data-val="Chương">Chương</button>
+                            <button type="button" class="hn-quick-pill px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-[10px] font-medium" data-val="Chapter">Chapter</button>
+                            <button type="button" class="hn-quick-pill px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-[10px] font-medium" data-val="Phần">Phần</button>
+                            <button type="button" class="hn-quick-pill px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-[10px] font-medium" data-val="Part">Part</button>
+                            <button type="button" class="hn-quick-pill px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-[10px] font-medium" data-val="Section">Section</button>
+                            <button type="button" class="hn-quick-pill px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-[10px] font-medium" data-val="">(Trống)</button>
+                        </div>
+                    </div>
+
+                    <!-- Style & Separator -->
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-semibold text-slate-700 dark:text-slate-300 mb-1" data-i18n="hnStyleLabel">Kiểu đánh số:</label>
+                            <select id="hnStyleSelect" class="w-full p-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs">
+                                <option value="arabic">1, 2, 3... (Số Ả Rập)</option>
+                                <option value="roman">I, II, III... (Số La Mã)</option>
+                                <option value="alpha">A, B, C... (Ký tự chữ)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-semibold text-slate-700 dark:text-slate-300 mb-1" data-i18n="hnSeparatorLabel">Dấu phân cách:</label>
+                            <select id="hnSeparatorSelect" class="w-full p-2 border border-slate-300 dark:border-slate-600 rounded bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-xs">
+                                <option value=".">Dấu chấm ( . )</option>
+                                <option value=":">Dấu hai chấm ( : )</option>
+                                <option value=" ">Khoảng trắng ( )</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Live Preview Box -->
+                    <div class="pt-2">
+                        <label class="block font-semibold text-slate-700 dark:text-slate-300 mb-1" data-i18n="hnPreviewTitle">Xem trước kết quả áp dụng:</label>
+                        <div id="hnLivePreviewBox" class="p-3 bg-slate-50 dark:bg-slate-900/80 rounded border border-slate-200 dark:border-slate-700 font-serif text-xs space-y-1 select-none">
+                            <!-- Dynamically generated live preview -->
+                        </div>
+                    </div>
+                </div>
+
+                <div class="pt-3 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-2">
+                    <button type="button" id="btnCancelHeadingNumbering" class="btn" data-i18n="hnBtnCancel">Hủy</button>
+                    <button type="button" id="btnApplyHeadingNumbering" class="btn btn-primary" data-i18n="hnBtnApply">Lưu tùy chọn</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loading Indicator Overlay -->
+    <div id="loadingOverlay" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex flex-col items-center justify-center text-white">
+        <div class="w-10 h-10 border-4 border-sky-400 border-t-transparent rounded-full animate-spin mb-3"></div>
+        <p id="loadingMessage" class="text-xs font-semibold" data-i18n="loadingProcessing">Đang xử lý tài liệu...</p>
+    </div>
+
+    <!-- Application Scripts -->
+    <script src="/config.js?v=4"></script>
+    <script src="/js/i18n.js?v=4"></script>
+    <script src="/js/db.js?v=4"></script>
+    <script src="/js/presetStore.js?v=4"></script>
+    <script src="/js/api.js?v=4"></script>
+    <script src="/js/app.js?v=4"></script>
+</body>
+</html>

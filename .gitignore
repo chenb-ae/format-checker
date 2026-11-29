@@ -1,0 +1,47 @@
+# Python environment & cache
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+build/
+dist/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment variables & secrets
+.env
+.env.*
+*.env
+!.env.example
+
+# Node modules & local CLI caches
+node_modules/
+.vercel/
+.gcloud/
+
+# Development local session storage (isolated from deployment)
+local_sessions/
+
+# Generated test outputs, scratch scripts & unrelated local artifacts
+test_generators/
+scratch/
+extracted_dinhdang.txt
+DinhDang/
+test_val.docx
+SRS.docx
+~$*.docx
+~$*.doc
+*.tmp
+*.bak
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

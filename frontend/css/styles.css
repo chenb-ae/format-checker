@@ -1,0 +1,1027 @@
+/* Base styles and clean utility classes */
+:root {
+    --bg-page: #f8fafc;
+    --text-primary: #1e293b;
+    --text-secondary: #64748b;
+    --border-color: #e2e8f0;
+    --card-bg: #ffffff;
+    --card-header-bg: #f8fafc;
+    --ctu-blue: #0284c7;
+    --ctu-dark-blue: #0369a1;
+}
+
+/* Linear / Vercel Neutral Charcoal Dark Theme */
+html.dark {
+    --bg-page: #09090B;
+    --text-primary: #FAFAFA;
+    --text-secondary: #A1A1AA;
+    --text-muted: #71717A;
+    --border-color: #27272A;
+    --border-subtle: #242429;
+    --card-bg: #121215;
+    --card-secondary-bg: #18181B;
+    --card-header-bg: #18181B;
+    --card-item-bg: #141417;
+    --chip-bg: #202024;
+    --chip-border: #2E2E32;
+    --ctu-blue: #60A5FA;
+    --ctu-dark-blue: #3B82F6;
+}
+
+body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    color: var(--text-primary);
+    background-color: var(--bg-page);
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+html.dark body {
+    background-color: #09090B !important;
+    color: #FAFAFA !important;
+}
+
+/* Top Navbar in Dark Mode */
+html.dark header {
+    background-color: #09090B !important;
+    border-bottom: 1px solid #27272A !important;
+}
+
+html.dark #brandLogoHome h1 {
+    color: #FAFAFA !important;
+}
+
+html.dark #brandLogoHome p {
+    color: #71717A !important;
+}
+
+html.dark #navBtnHome,
+html.dark #navBtnHistory,
+html.dark #btnOpenSettings,
+html.dark #btnOpenNavDrawer {
+    color: #A1A1AA !important;
+}
+
+html.dark #navBtnHome:hover,
+html.dark #navBtnHistory:hover,
+html.dark #btnOpenSettings:hover,
+html.dark #btnOpenNavDrawer:hover {
+    color: #FAFAFA !important;
+    background-color: #18181B !important;
+}
+
+html.dark #navBtnHome svg,
+html.dark #navBtnHistory svg,
+html.dark #btnOpenSettings svg,
+html.dark #btnOpenNavDrawer svg {
+    color: #A1A1AA !important;
+}
+
+html.dark #navBtnHome:hover svg,
+html.dark #navBtnHistory:hover svg,
+html.dark #btnOpenSettings:hover svg,
+html.dark #btnOpenNavDrawer:hover svg {
+    color: #FAFAFA !important;
+}
+
+html.dark #navHistoryBadge,
+html.dark #drawerHistoryBadge {
+    background-color: #27272A !important;
+    color: #E4E4E7 !important;
+}
+
+/* Button components */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.375rem 0.75rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    border-radius: 0.375rem;
+    border: 1px solid var(--border-color);
+    background-color: var(--card-bg);
+    color: var(--text-primary);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn:hover {
+    background-color: #f1f5f9;
+    border-color: #cbd5e1;
+}
+
+/* Secondary Buttons in Dark Mode */
+html.dark .btn:not(.btn-primary):not(.btn-success):not(.btn-delete) {
+    background-color: #18181B !important;
+    border: 1px solid #27272A !important;
+    color: #E4E4E7 !important;
+}
+
+html.dark .btn:not(.btn-primary):not(.btn-success):not(.btn-delete):hover {
+    background-color: #27272A !important;
+    border-color: #3F3F46 !important;
+    color: #FAFAFA !important;
+}
+
+html.dark .btn:not(.btn-primary):not(.btn-success):not(.btn-delete) svg {
+    color: #A1A1AA !important;
+}
+
+html.dark .btn:not(.btn-primary):not(.btn-success):not(.btn-delete):hover svg {
+    color: #FAFAFA !important;
+}
+
+/* Primary CTA in Light Mode */
+.btn-primary {
+    background-color: #0284c7;
+    border-color: #0284c7;
+    color: #ffffff;
+}
+
+.btn-primary:hover {
+    background-color: #0369a1;
+    border-color: #0369a1;
+}
+
+/* Primary CTA in Dark Mode: Ivory white background with bold black text */
+html.dark .btn-primary {
+    background-color: #FAFAFA !important;
+    border-color: #FAFAFA !important;
+    color: #09090B !important;
+    font-weight: 700 !important;
+}
+
+html.dark .btn-primary:hover {
+    background-color: #E4E4E7 !important;
+    border-color: #E4E4E7 !important;
+    color: #09090B !important;
+}
+
+html.dark .btn-primary svg {
+    color: #09090B !important;
+    stroke: #09090B !important;
+}
+
+.btn-success {
+    background-color: #059669;
+    border-color: #059669;
+    color: #ffffff;
+}
+
+.btn-success:hover {
+    background-color: #047857;
+    border-color: #047857;
+}
+
+html.dark .btn-success {
+    background-color: #10B981 !important;
+    border-color: #10B981 !important;
+    color: #09090B !important;
+    font-weight: 700 !important;
+}
+
+html.dark .btn-success:hover {
+    background-color: #34D399 !important;
+    border-color: #34D399 !important;
+}
+
+/* Link-style text button */
+html.dark #btnStagingCreateCustom,
+html.dark #btnOpenCreateCustomPreset {
+    color: #60A5FA !important;
+}
+
+html.dark #btnStagingCreateCustom:hover,
+html.dark #btnOpenCreateCustomPreset:hover {
+    color: #93C5FD !important;
+}
+
+/* Category filter buttons */
+.filter-btn {
+    padding: 0.25rem 0.55rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    border-radius: 0.375rem;
+    border: 1px solid var(--border-color);
+    background-color: var(--card-bg);
+    color: var(--text-secondary);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+}
+
+.filter-btn:hover {
+    background-color: #f1f5f9;
+    color: var(--text-primary);
+}
+
+html.dark .filter-btn {
+    background-color: #141417 !important;
+    border: 1px solid #242429 !important;
+    color: #71717A !important;
+}
+
+html.dark .filter-btn:hover {
+    background-color: #1C1C21 !important;
+    color: #D4D4D8 !important;
+}
+
+html.dark .filter-btn.active-filter {
+    background-color: #27272A !important;
+    border-color: #52525B !important;
+    color: #FAFAFA !important;
+    font-weight: 600;
+}
+
+/* Upload dropzone */
+.upload-box {
+    border: 2px dashed #cbd5e1;
+    background-color: var(--card-bg);
+    border-radius: 0.75rem;
+    padding: 2.75rem 1.5rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+}
+
+.upload-box:hover,
+.upload-box.drag-over {
+    border-color: #0284c7;
+    background-color: #f0f9ff;
+    transform: translateY(-1px);
+}
+
+html.dark .upload-box {
+    background-color: #121215 !important;
+    border: 2px dashed #27272A !important;
+}
+
+html.dark .upload-box:hover,
+html.dark .upload-box.drag-over {
+    border-color: #52525B !important;
+    background-color: #18181B !important;
+    transform: translateY(-1px);
+}
+
+html.dark .upload-box .upload-icon-circle {
+    background-color: #18181B !important;
+    border: 1px solid #27272A !important;
+    color: #A1A1AA !important;
+}
+
+html.dark .upload-box p {
+    color: #FAFAFA !important;
+}
+
+html.dark .upload-box p span.file-ext-highlight {
+    color: #60A5FA !important;
+}
+
+html.dark .upload-box p.upload-hint {
+    color: #71717A !important;
+}
+
+/* Feature cards at the bottom of Home screen */
+html.dark .feat-card {
+    background-color: #121215 !important;
+    border: 1px solid #27272A !important;
+}
+
+html.dark .feat-card .feat-title {
+    color: #F4F4F5 !important;
+}
+
+html.dark .feat-card .feat-desc {
+    color: #71717A !important;
+}
+
+/* A4 Document Canvas Styling: Authentic physical white paper */
+.document-a4-sheet {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    width: 100%;
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 3rem 2.8rem 3.5rem 3rem;
+    border-radius: 3px;
+    border: 1px solid #cbd5e1;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 10px 15px -3px rgba(0, 0, 0, 0.08);
+    min-height: 850px;
+    position: relative;
+    font-family: 'Times New Roman', Times, serif;
+    line-height: 1.5;
+}
+
+/* In dark mode, paper remains crisp physical white against the dark desk chrome */
+html.dark .document-a4-sheet {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #475569;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
+}
+
+.document-a4-sheet * {
+    color: inherit;
+}
+
+/* Academic error/warning highlights on document paper - Soft, calm editorial tones */
+.document-a4-sheet .doc-has-error {
+    border-left: 3px solid #f43f5e !important;
+    padding-left: 0.75rem;
+    background-color: rgba(254, 226, 226, 0.45) !important;
+    color: #0f172a !important;
+    border-radius: 0 4px 4px 0;
+    margin-left: -0.75rem;
+}
+
+.document-a4-sheet .doc-has-warning {
+    border-left: 3px solid #f59e0b !important;
+    padding-left: 0.75rem;
+    background-color: rgba(254, 243, 199, 0.45) !important;
+    color: #0f172a !important;
+    border-radius: 0 4px 4px 0;
+    margin-left: -0.75rem;
+}
+
+/* Refined semantic badges for status and errors (Linear / Vercel neutral dark) */
+.badge-soft-error {
+    background-color: #fff1f2;
+    color: #be123c;
+    border: 1px solid #fecdd3;
+}
+html.dark .badge-soft-error {
+    background-color: rgba(239, 68, 68, 0.15) !important;
+    color: #F87171 !important;
+    border: 1px solid rgba(239, 68, 68, 0.3) !important;
+}
+html.dark .badge-soft-error span.rounded-full {
+    background-color: #F87171 !important;
+}
+
+.badge-soft-warning {
+    background-color: #fffbeb;
+    color: #b45309;
+    border: 1px solid #fde68a;
+}
+html.dark .badge-soft-warning {
+    background-color: rgba(245, 158, 11, 0.15) !important;
+    color: #FBBF24 !important;
+    border: 1px solid rgba(245, 158, 11, 0.3) !important;
+}
+html.dark .badge-soft-warning span.rounded-full {
+    background-color: #FBBF24 !important;
+}
+
+.badge-soft-success {
+    background-color: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+}
+html.dark .badge-soft-success {
+    background-color: rgba(16, 185, 129, 0.15) !important;
+    color: #34D399 !important;
+    border: 1px solid rgba(16, 185, 129, 0.3) !important;
+}
+html.dark .badge-soft-success span.rounded-full {
+    background-color: #34D399 !important;
+}
+
+.badge-soft-info {
+    background-color: #f0f9ff;
+    color: #0369a1;
+    border: 1px solid #bae6fd;
+}
+html.dark .badge-soft-info {
+    background-color: rgba(96, 165, 250, 0.15) !important;
+    color: #60A5FA !important;
+    border: 1px solid rgba(96, 165, 250, 0.3) !important;
+}
+
+/* Staging Card Elements in Dark Mode */
+html.dark #uploadStagingCard {
+    background-color: #121215 !important;
+    border: 1px solid #27272A !important;
+}
+
+html.dark #stagingFileBox {
+    background-color: #18181B !important;
+    border: 1px solid #27272A !important;
+}
+
+html.dark #stagingFileIcon {
+    background-color: #202024 !important;
+    color: #A1A1AA !important;
+}
+
+html.dark #stagingFileName {
+    color: #FAFAFA !important;
+}
+
+html.dark #stagingFileSize {
+    color: #71717A !important;
+}
+
+html.dark #btnCancelStaging {
+    color: #71717A !important;
+}
+
+html.dark #btnCancelStaging:hover {
+    color: #FAFAFA !important;
+}
+
+/* Applied Preset Card in Staging */
+html.dark #stagingActivePresetCard {
+    background-color: #18181B !important;
+    border: 1px solid #2E2E32 !important;
+}
+
+html.dark #stagingPresetName {
+    color: #FAFAFA !important;
+}
+
+html.dark .badge-preset-system {
+    background-color: rgba(59, 130, 246, 0.15) !important;
+    color: #60A5FA !important;
+    border: 1px solid rgba(59, 130, 246, 0.3) !important;
+}
+
+html.dark .badge-preset-custom {
+    background-color: rgba(245, 158, 11, 0.15) !important;
+    color: #FBBF24 !important;
+    border: 1px solid rgba(245, 158, 11, 0.3) !important;
+}
+
+html.dark #btnOpenPresetModalFromStaging {
+    background-color: #18181B !important;
+    border: 1px solid #27272A !important;
+    color: #E4E4E7 !important;
+}
+
+html.dark #btnOpenPresetModalFromStaging:hover {
+    background-color: #27272A !important;
+    border-color: #3F3F46 !important;
+    color: #FAFAFA !important;
+}
+
+/* Small parameter chips in Staging */
+html.dark .staging-spec-chip {
+    background-color: #202024 !important;
+    border: 1px solid #2E2E32 !important;
+    color: #D4D4D8 !important;
+}
+
+html.dark .staging-spec-chip span {
+    color: #D4D4D8 !important;
+}
+
+html.dark .staging-spec-chip svg {
+    color: #A1A1AA !important;
+}
+
+html.dark .staging-spec-chip .spec-dot {
+    background-color: #71717A !important;
+}
+
+/* Scope Checkbox Cards in Staging */
+html.dark .scope-choice-card {
+    background-color: #18181B !important;
+    border: 1px solid #27272A !important;
+}
+
+html.dark .scope-choice-card:hover {
+    border-color: #3F3F46 !important;
+}
+
+html.dark .scope-choice-card .scope-title {
+    color: #FAFAFA !important;
+}
+
+html.dark .scope-choice-card .scope-desc {
+    color: #71717A !important;
+}
+
+/* Preset Chips & Modal Items */
+html.dark .preset-chip-item {
+    background-color: #18181B !important;
+    border: 1px solid #27272A !important;
+    color: #A1A1AA !important;
+}
+
+html.dark .preset-chip-item:hover {
+    background-color: #202024 !important;
+    border-color: #3F3F46 !important;
+    color: #FAFAFA !important;
+}
+
+html.dark .preset-chip-item.active {
+    background-color: #27272A !important;
+    border: 1px solid #52525B !important;
+    color: #FAFAFA !important;
+}
+
+html.dark .preset-chip-item .preset-name {
+    color: #FAFAFA !important;
+}
+
+html.dark .preset-chip-item .preset-desc {
+    color: #71717A !important;
+}
+
+/* Audit View Top Bar */
+html.dark #resultsScreen > div:first-child {
+    background-color: #121215 !important;
+    border: 1px solid #27272A !important;
+    border-bottom: 1px solid #27272A !important;
+}
+
+html.dark #docFileName {
+    color: #FAFAFA !important;
+}
+
+html.dark #btnOpenPresetModal {
+    color: #A1A1AA !important;
+}
+
+html.dark #btnOpenPresetModal:hover {
+    color: #FAFAFA !important;
+}
+
+html.dark #docPresetName {
+    color: #A1A1AA !important;
+}
+
+html.dark #docFileSize {
+    color: #71717A !important;
+}
+
+html.dark #summaryErrorsCount,
+html.dark .summary-errors-text {
+    color: #F87171 !important;
+}
+
+html.dark #summaryWarningsCount,
+html.dark .summary-warnings-text {
+    color: #FBBF24 !important;
+}
+
+/* Left Column: A4 Document Canvas */
+html.dark #previewColumn {
+    background-color: #121215 !important;
+    border: 1px solid #27272A !important;
+}
+
+html.dark #previewColumn > div:first-child {
+    background-color: #121215 !important;
+    border-bottom: 1px solid #27272A !important;
+    color: #FAFAFA !important;
+}
+
+html.dark #previewColumn > div:first-child span[data-i18n="previewHeaderTitle"] {
+    color: #FAFAFA !important;
+}
+
+html.dark #previewColumn > div:first-child span[data-i18n="previewHeaderHint"] {
+    color: #71717A !important;
+}
+
+html.dark #documentPreviewWrapper {
+    background-color: #161619 !important;
+}
+
+/* Margin diagnostic alert box */
+html.dark #previewMarginDiagnostic {
+    background-color: #18181B !important;
+    border: 1px solid #3F3F46 !important;
+    border-left: 3px solid #EF4444 !important;
+    color: #D4D4D8 !important;
+}
+
+html.dark #previewMarginDiagnostic.is-valid {
+    border: 1px solid #27272A !important;
+    border-left: 3px solid #10B981 !important;
+    color: #D4D4D8 !important;
+}
+
+html.dark #previewMarginDiagnostic .margin-actual-val,
+html.dark #previewMarginDiagnostic span.text-rose-600,
+html.dark #previewMarginDiagnostic span.dark\:text-rose-400 {
+    color: #FCA5A5 !important;
+}
+
+/* Right Column: Issues Reviewer */
+html.dark #issuesColumn {
+    background-color: #0F0F12 !important;
+    border: 1px solid #27272A !important;
+}
+
+html.dark #issuesColumn > div:first-child {
+    background-color: #0F0F12 !important;
+    border-bottom: 1px solid #27272A !important;
+}
+
+html.dark #issuesColumn span[data-i18n="issuesHeaderTitle"] {
+    color: #FAFAFA !important;
+}
+
+html.dark #filteredCountLabel {
+    color: #A1A1AA !important;
+}
+
+html.dark #issuesColumn .border-t {
+    border-top-color: #27272A !important;
+}
+
+html.dark #chkSelectAllIssues {
+    background-color: #18181B;
+    border-color: #3F3F46;
+}
+
+html.dark label[for="chkSelectAllIssues"] {
+    color: #D4D4D8 !important;
+}
+
+html.dark #btnDeselectAllIssues {
+    color: #71717A !important;
+}
+
+html.dark #btnDeselectAllIssues:hover {
+    color: #FAFAFA !important;
+    background-color: #18181B !important;
+}
+
+html.dark #btnSelectErrorsOnly {
+    color: #F87171 !important;
+}
+
+html.dark #btnSelectErrorsOnly:hover {
+    color: #FCA5A5 !important;
+}
+
+html.dark #selectedIssuesCountBadge {
+    color: #A1A1AA !important;
+}
+
+/* Visual margin ruler line for thesis binding (Left 3.5cm, Top 2cm, Right 2cm, Bottom 2cm) */
+.margin-indicator-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2.5rem;
+    width: 1px;
+    border-left: 1px dashed rgba(2, 132, 199, 0.15);
+    pointer-events: none;
+}
+
+/* Academic Table in Document Preview */
+.academic-preview-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.825rem;
+    margin: 0.75rem 0;
+    border: 1px solid #94a3b8 !important;
+    color: #0f172a !important;
+}
+
+.academic-preview-table th {
+    background-color: #f1f5f9 !important;
+    border: 1px solid #94a3b8 !important;
+    padding: 0.45rem 0.65rem;
+    font-weight: 700;
+    text-align: left;
+    color: #0f172a !important;
+}
+
+.academic-preview-table td {
+    border: 1px solid #cbd5e1 !important;
+    padding: 0.4rem 0.65rem;
+    color: #1e293b !important;
+    background-color: #ffffff !important;
+}
+
+/* Focus highlight animation on click from issue card */
+@keyframes targetPulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.6);
+        background-color: rgba(2, 132, 199, 0.15);
+    }
+    50% {
+        box-shadow: 0 0 0 5px rgba(2, 132, 199, 0.3);
+        background-color: rgba(2, 132, 199, 0.22);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(2, 132, 199, 0);
+        background-color: transparent;
+    }
+}
+
+.doc-target-highlight {
+    animation: targetPulse 2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    border-radius: 4px;
+}
+
+/* Minimalist Issue Cards */
+.issue-card {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+    padding: 0.75rem 0.85rem;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.issue-card:hover {
+    border-color: #94a3b8;
+    box-shadow: 0 2px 4px -1px rgba(0, 0, 0, 0.05);
+}
+
+/* Issue Cards in Dark Mode */
+html.dark .issue-card {
+    background-color: #141417 !important;
+    border: 1px solid #242429 !important;
+}
+
+html.dark .issue-card:hover {
+    border-color: #3F3F46 !important;
+}
+
+html.dark .issue-card.issue-error {
+    border-left: 3px solid #EF4444 !important;
+}
+
+html.dark .issue-card.issue-warning {
+    border-left: 3px solid #F59E0B !important;
+}
+
+.issue-card.active-target {
+    border-color: #0284c7 !important;
+    background-color: #f0f9ff !important;
+}
+
+html.dark .issue-card.active-target {
+    border-color: #52525B !important;
+    background-color: #1C1C21 !important;
+}
+
+html.dark .issue-card .issue-loc-text {
+    color: #71717A !important;
+}
+
+html.dark .issue-card .issue-title,
+html.dark .issue-card p.text-slate-800 {
+    color: #F4F4F5 !important;
+}
+
+html.dark .issue-card .issue-snippet-box {
+    background-color: #1C1C21 !important;
+    border: 1px solid #27272A !important;
+    color: #A1A1AA !important;
+}
+
+html.dark .issue-card .issue-param-label {
+    color: #71717A !important;
+}
+
+html.dark .issue-card .issue-param-expected {
+    color: #D4D4D8 !important;
+}
+
+html.dark .issue-card .issue-param-actual {
+    color: #FCA5A5 !important;
+}
+
+html.dark .issue-card .issue-suggestion-box {
+    background-color: #1C1C21 !important;
+    border-top: 1px solid #27272A !important;
+    color: #A1A1AA !important;
+}
+
+/* Mobile workspace tabs */
+.mobile-tab-btn {
+    flex: 1;
+    padding: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-align: center;
+    border-bottom: 2px solid transparent;
+    color: var(--text-secondary);
+    background-color: var(--card-bg);
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.mobile-tab-btn.active-tab {
+    color: #0284c7;
+    border-bottom-color: #0284c7;
+    background-color: var(--card-header-bg);
+}
+
+html.dark .mobile-tab-btn {
+    background-color: #121215;
+    color: #71717A;
+}
+
+html.dark .mobile-tab-btn.active-tab {
+    color: #FAFAFA;
+    border-bottom-color: #FAFAFA;
+    background-color: #18181B;
+}
+
+/* Modals & Settings Dropdown in Dark Mode */
+html.dark #presetModal > div,
+html.dark #customPresetModal > div,
+html.dark #headingNumberingModal > div {
+    background-color: #121215 !important;
+    border: 1px solid #27272A !important;
+    color: #FAFAFA !important;
+}
+
+html.dark #presetModal .bg-slate-50,
+html.dark #customPresetModal .bg-slate-50,
+html.dark #headingNumberingModal .bg-slate-50 {
+    background-color: #18181B !important;
+    border-bottom: 1px solid #27272A !important;
+}
+
+html.dark #settingsDropdown {
+    background-color: #121215 !important;
+    border: 1px solid #27272A !important;
+    color: #E4E4E7 !important;
+}
+
+html.dark #settingsDropdown .border-b,
+html.dark #settingsDropdown .border-t {
+    border-color: #27272A !important;
+}
+
+html.dark #settingsDropdown .grid {
+    background-color: #18181B !important;
+}
+
+html.dark input[type="text"],
+html.dark input[type="number"],
+html.dark select {
+    background-color: #18181B !important;
+    border: 1px solid #27272A !important;
+    color: #FAFAFA !important;
+}
+
+html.dark input[type="text"]:focus,
+html.dark input[type="number"]:focus,
+html.dark select:focus {
+    border-color: #52525B !important;
+    outline: none !important;
+}
+
+/* Theme & Language choices in Settings popup */
+html.dark .theme-choice-btn,
+html.dark .lang-choice-btn {
+    background-color: #18181B !important;
+    border: 1px solid #27272A !important;
+    color: #A1A1AA !important;
+}
+
+html.dark .theme-choice-btn:hover,
+html.dark .lang-choice-btn:hover {
+    background-color: #202024 !important;
+    color: #FAFAFA !important;
+}
+
+html.dark .theme-choice-btn.active,
+html.dark .lang-choice-btn.active {
+    background-color: #27272A !important;
+    border-color: #52525B !important;
+    color: #FAFAFA !important;
+    font-weight: 700 !important;
+}
+
+/* Dedicated History Screen */
+html.dark #historyScreen > div:first-child,
+html.dark #historyScreen .grid > div {
+    background-color: #121215 !important;
+    border: 1px solid #27272A !important;
+}
+
+html.dark .history-item-card {
+    background-color: #141417 !important;
+    border: 1px solid #242429 !important;
+}
+
+html.dark .history-item-card:hover {
+    border-color: #3F3F46 !important;
+}
+
+/* Navigation Drawer */
+html.dark #navDrawer .bg-white {
+    background-color: #121215 !important;
+    border-right: 1px solid #27272A !important;
+}
+
+html.dark #navDrawer .bg-slate-50 {
+    background-color: #18181B !important;
+    border-bottom: 1px solid #27272A !important;
+}
+
+html.dark #navDrawer .border-t {
+    border-top-color: #27272A !important;
+    background-color: #121215 !important;
+}
+
+/* Custom modern scrollbars in Dark Mode */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+}
+
+html.dark * {
+    scrollbar-color: #27272A transparent;
+}
+
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 3px;
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+    background: #27272A;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+    background: #3F3F46;
+}
+
+/* Split-pane dual-window layout for review screen */
+@media (min-width: 1024px) {
+    #resultsScreen {
+        height: calc(100vh - 5.5rem);
+        max-height: calc(100vh - 5.5rem);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+
+    #resultsScreen.hidden {
+        display: none !important;
+    }
+
+    .dual-pane-workspace {
+        flex: 1 1 0%;
+        min-height: 0;
+        height: 100%;
+        max-height: 100%;
+        overflow: hidden;
+        display: grid;
+    }
+
+    #previewColumn,
+    #issuesColumn {
+        height: 100%;
+        max-height: 100%;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    #documentPreviewWrapper {
+        flex: 1 1 0%;
+        min-height: 0;
+        height: 100%;
+        overflow-y: auto !important;
+        overflow-x: hidden;
+    }
+
+    #issuesListContainer {
+        flex: 1 1 0%;
+        min-height: 0;
+        height: 100%;
+        overflow-y: auto !important;
+        overflow-x: hidden;
+    }
+}
+
+@media (max-width: 1023px) {
+    #previewColumn,
+    #issuesColumn {
+        min-height: 500px;
+    }
+
+    #documentPreviewWrapper,
+    #issuesListContainer {
+        max-height: 70vh;
+        overflow-y: auto;
+    }
+}

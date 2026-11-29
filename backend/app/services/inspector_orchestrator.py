@@ -1,0 +1,196 @@
+import datetime
+import re
+from pathlib import Path
+from typing import Union, BinaryIO
+from docx import Document
+
+from backend.app.schemas.rule_schema import InspectionRuleConfig
+from backend.app.models.report_models import (
+    InspectionReport,
+    CategorySummary,
+    DocumentStructureSummary,
+    OutlineItem,
+    DocumentPreviewElement
+)
+from backend.app.services.docx_parser.structure_extractor import StructureExtractor, HeadingNode
+from backend.app.services.docx_parser.style_extractor import get_effective_alignment, get_visible_text
+from backend.app.services.format_inspector.margin_inspector import MarginInspector
+from backend.app.services.format_inspector.typography_inspector import TypographyInspector
+from backend.app.services.format_inspector.heading_inspector import HeadingInspector
+from backend.app.services.format_inspector.caption_inspector import CaptionInspector
+from backend.app.services.citation_checker.citation_inspector import CitationInspector
+
+class InspectorOrchestrator:
+    """Orchestrates document structure extraction and all rule-based inspections."""
+
+    @classmethod
+    def _convert_node(cls, node: HeadingNode) -> OutlineItem:
+        """Recursively map internal HeadingNode to API-facing OutlineItem."""
+        return OutlineItem(
+            level=node.level,
+            style_name=node.style_name,
+            text=node.text,
+            paragraph_index=node.paragraph_index,
+            is_valid_heading_style=node.is_official_heading_style,
+            numbering=node.numbering,
+            children=[cls._convert_node(child) for child in node.children]
+        )
+
+    @classmethod
+    def inspect_document(
+        cls,
+        doc_source: Union[str, Path, BinaryIO],
+        config: InspectionRuleConfig,
+        check_format: bool = True,
+        check_citation: bool = True
+    ) -> InspectionReport:
+        """Run requested inspection modules on the document and aggregate findings into a structured report."""
+        doc = Document(doc_source)
+
+        # 1. Extract document structure and outline tree
+        max_levels = max((h.level + 1 for h in config.headings), default=len(config.headings))
+        doc_struct = StructureExtractor.extract_structure(
+            doc,
+            body_font_size=config.body_text.font_size_pt,
+            max_heading_levels=max_levels
+        )
+        structure_summary = DocumentStructureSummary(
+            toc_found=doc_struct.toc_found,
+            bibliography_heading_found=bool(doc_struct.bibliography_heading_index),
+            outline_tree=[cls._convert_node(n) for n in doc_struct.outline_tree],
+            total_headings_count=len(doc_struct.all_headings),
+            unassigned_headings_count=len(doc_struct.unassigned_headings)
+        )
+
+        all_issues = []
+
+        # 2. Run selected individual inspector modules
+        if check_format:
+            all_issues.extend(MarginInspector.inspect(doc, config))
+            all_issues.extend(TypographyInspector.inspect(doc, config))
+            all_issues.extend(HeadingInspector.inspect(doc, config))
+            all_issues.extend(CaptionInspector.inspect(doc, config))
+
+        if check_citation:
+            all_issues.extend(CitationInspector.inspect(doc, config))
+
+        # Assign unique deterministic IDs to all issues for selective fixing
+        for i, issue in enumerate(all_issues, start=1):
+            if not issue.id:
+                p_idx = issue.location.paragraph_index if issue.location and issue.location.paragraph_index else 0
+                issue.id = f"iss_{issue.category.lower()}_{i}_{p_idx}"
+
+        # 3. Aggregate issue summaries by category
+        categories = ["PAGE_MARGIN", "TYPOGRAPHY", "HEADING", "CAPTION", "CITATION"]
+        summary: dict = {
+            cat: CategorySummary(category=cat, errors=0, warnings=0, status="PASSED")
+            for cat in categories
+        }
+
+        total_errors = 0
+        total_warnings = 0
+
+        for issue in all_issues:
+            cat = issue.category
+            if cat not in summary:
+                summary[cat] = CategorySummary(category=cat, errors=0, warnings=0, status="PASSED")
+
+            if issue.severity == "ERROR":
+                total_errors += 1
+                summary[cat].errors += 1
+                summary[cat].status = "FAILED"
+            elif issue.severity == "WARNING":
+                total_warnings += 1
+                summary[cat].warnings += 1
+                if summary[cat].status != "FAILED":
+                    summary[cat].status = "WARNING"
+
+        passed = (total_errors == 0)
+
+        # 4. Extract rich preview elements for realistic document canvas rendering
+        preview_elements = []
+        body_elements = list(doc._body._element)
+        p_idx = 0
+        tbl_idx = 0
+        para_sec_map = doc_struct.paragraph_section_map
+        cover_set = set(doc_struct.cover_page_paragraphs)
+
+        for elem in body_elements:
+            if elem.tag.endswith('p'):
+                p_idx += 1
+                if p_idx <= len(doc.paragraphs):
+                    p = doc.paragraphs[p_idx - 1]
+                    txt = get_visible_text(p._p).strip()
+                    if txt:
+                        style_name = p.style.name if p.style else "Normal"
+                        m_level = re.match(r"^heading\s*(\d+)$", style_name, re.IGNORECASE)
+                        is_heading = bool(m_level)
+                        heading_level = int(m_level.group(1)) if m_level else 0
+
+                        sec_idx = para_sec_map.get(p_idx, 1)
+                        is_cover = (p_idx in cover_set)
+                        align = get_effective_alignment(p)
+
+                        style_lower = style_name.lower()
+                        is_toc_or_fig = bool(
+                            style_lower.startswith(("table of figures", "toc")) or
+                            re.search(r"(\.{3,}|\t)\s*\d+$", txt)
+                        )
+
+                        is_caption = False
+                        if not is_toc_or_fig and not is_cover:
+                            if style_lower == "caption" or (
+                                bool(re.match(r"^(bảng|table|hình|figure|biểu đồ|đồ thị|sơ đồ)\s+", txt, re.IGNORECASE)) and
+                                not is_heading
+                            ):
+                                is_caption = True
+
+                        preview_elements.append(DocumentPreviewElement(
+                            index=p_idx,
+                            element_type="paragraph",
+                            text=txt,
+                            style_name=style_name,
+                            is_heading=is_heading,
+                            heading_level=heading_level,
+                            is_caption=is_caption,
+                            alignment=align,
+                            section_index=sec_idx,
+                            is_cover=is_cover,
+                            is_toc_or_figure_list=is_toc_or_fig
+                        ))
+            elif elem.tag.endswith('tbl'):
+                tbl_idx += 1
+                if tbl_idx <= len(doc.tables):
+                    tbl = doc.tables[tbl_idx - 1]
+                    headers = []
+                    rows_data = []
+                    if len(tbl.rows) > 0:
+                        headers = [c.text.strip() for c in tbl.rows[0].cells]
+                    for r in tbl.rows[1:6]:
+                        rows_data.append([c.text.strip() for c in r.cells])
+                    current_sec = para_sec_map.get(p_idx, 1) if p_idx > 0 else 1
+                    preview_elements.append(DocumentPreviewElement(
+                        index=tbl_idx,
+                        element_type="table",
+                        table_index=tbl_idx,
+                        table_headers=headers,
+                        table_rows=rows_data,
+                        section_index=current_sec
+                    ))
+
+        return InspectionReport(
+            preset_id=config.id,
+            preset_name=config.name,
+            checked_at=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            total_errors=total_errors,
+            total_warnings=total_warnings,
+            passed=passed,
+            structure=structure_summary,
+            issues=all_issues,
+            summary_by_category=summary,
+            preview_elements=preview_elements,
+            check_format=check_format,
+            check_citation=check_citation
+        )
+
+inspector_orchestrator = InspectorOrchestrator()
