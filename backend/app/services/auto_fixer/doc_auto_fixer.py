@@ -24,7 +24,7 @@ from backend.app.services.docx_parser.style_extractor import (
 
 
 def int_to_roman(num: int) -> str:
-    """Convert an integer to a Roman numeral."""
+    """convert integer to uppercase Roman numeral"""
     if num <= 0:
         return str(num)
     val = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
@@ -40,7 +40,7 @@ def int_to_roman(num: int) -> str:
 
 
 def int_to_alpha(num: int) -> str:
-    """Convert an integer (1-26) to an alphabetic letter (A-Z)."""
+    """convert 1-26 to A-Z"""
     if 1 <= num <= 26:
         return chr(ord("A") + num - 1)
     return str(num)
@@ -55,7 +55,7 @@ STRIP_HEADING_PREFIX_REGEX = re.compile(
 
 
 def strip_existing_heading_prefix(text: str) -> str:
-    """Strip existing chapter words or numbering prefixes to extract the pure heading title."""
+    """strip leading chapter words or numbers from a heading title"""
     cleaned = STRIP_HEADING_PREFIX_REGEX.sub("", text).strip()
     return cleaned if cleaned else text
 
@@ -69,7 +69,7 @@ ALIGNMENT_MAP = {
 
 
 class DocAutoFixer:
-    """Service to automatically normalize, format, and assign Word styles to a DOCX document."""
+    """normalize DOCX styles, numbering, margins, captions, paragraphs, and tables"""
 
     HEADING_1_REGEX = re.compile(
         r"^((?:CHƯƠNG|CHAPTER|PHẦN|PART|SECTION)\s+(?:[IVXLCDM]+|\d+))\b",
@@ -111,7 +111,7 @@ class DocAutoFixer:
 
     @classmethod
     def clear_first_line_indent(cls, p):
-        """Clear first_line_indent override so paragraph inherits style and multi-level list hanging indents cleanly."""
+        """clear first_line_indent so paragraph inherits style or list indent"""
         p.paragraph_format.first_line_indent = None
         if p._p.pPr is not None:
             ind_elem = p._p.pPr.find(qn("w:ind"))
@@ -120,7 +120,7 @@ class DocAutoFixer:
 
     @classmethod
     def set_unnumbered_numpr(cls, p):
-        """Attach <w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr> to suppress multilevel list numbering."""
+        """set numId=0 to suppress multilevel list numbering on unnumbered headings"""
         pPr = p._p.get_or_add_pPr()
         numPr = pPr.find(qn("w:numPr"))
         if numPr is not None:
@@ -136,7 +136,7 @@ class DocAutoFixer:
 
     @classmethod
     def clear_paragraph_numpr(cls, p):
-        """Remove paragraph-level numPr override so paragraph cleanly inherits from style's multilevel list."""
+        """clear numPr override so paragraph inherits style multilevel numbering"""
         if p._p.pPr is not None:
             numPr = p._p.pPr.find(qn("w:numPr"))
             if numPr is not None:
@@ -144,7 +144,7 @@ class DocAutoFixer:
 
     @classmethod
     def set_font_in_rpr(cls, rPr, font_name: str):
-        """Set font family across all OpenXML font attributes (ascii, hAnsi, cs)."""
+        """set font family across ascii, hAnsi, and cs attributes"""
         rFonts = rPr.find(qn("w:rFonts"))
         if rFonts is None:
             rFonts = OxmlElement("w:rFonts")
@@ -155,10 +155,7 @@ class DocAutoFixer:
 
     @staticmethod
     def _replace_paragraph_text_preserving_bookmarks(p, new_text: str):
-        """
-        Update paragraph visible text without destroying <w:bookmarkStart>/<w:bookmarkEnd> anchors
-        used by Microsoft Word automatic Table of Contents.
-        """
+        """update paragraph text without removing <w:bookmarkStart>/<w:bookmarkEnd> anchors used by TOC"""
         if p.text == new_text:
             return
         p_elm = p._p
@@ -166,7 +163,7 @@ class DocAutoFixer:
         if not direct_runs:
             p.add_run(new_text)
             return
-        # Update first run text and remove remaining direct <w:r> nodes while leaving bookmarks untouched
+        # update first run and drop extra <w:r> nodes while keeping bookmarks intact
         first_run = direct_runs[0]
         for child in list(first_run):
             if child.tag in (qn("w:t"), qn("w:tab"), qn("w:br")):
@@ -181,7 +178,7 @@ class DocAutoFixer:
 
     @staticmethod
     def _ensure_numbering_part(doc: Document):
-        """Return the document's numbering_part, creating an empty numbering part if absent."""
+        """return numbering_part, creating an empty one if missing"""
         try:
             return doc.part.numbering_part
         except NotImplementedError:
@@ -192,12 +189,11 @@ class DocAutoFixer:
 
     @classmethod
     def configure_document_styles(cls, doc: Document, config: InspectionRuleConfig):
-        """Define and update Word styles according to the inspection rule configuration."""
+        """update Word styles in styles.xml to match rule config"""
         styles = doc.styles
         body_font = config.body_text.font_family[0]
 
-        # Capture original Normal line spacing before updating Normal so index/heading styles
-        # without explicit line spacing do not accidentally stretch when body line spacing changes.
+        # snapshot Normal spacing before editing so TOC/index styles without explicit spacing do not stretch
         prev_normal_ls = 1.2
         if "Normal" in styles:
             normal = styles["Normal"]
@@ -217,13 +213,13 @@ class DocAutoFixer:
             else:
                 pf_n.first_line_indent = None
 
-        # Freeze implicit line spacing on TOC / index styles before inheriting changed Normal spacing
+        # freeze implicit line spacing on TOC/index styles before Normal changes
         for aux_style in styles:
             aux_l = (aux_style.name or "").lower()
             if aux_l.startswith(("toc ", "toc heading", "table of figures")) and aux_style.paragraph_format.line_spacing is None:
                 aux_style.paragraph_format.line_spacing = prev_normal_ls
 
-        # 2..6. Configure Heading 1..5 uniformly from rule definitions
+        # Heading 1..5
         heading_defaults = [
             (0, "Heading 1", 14.0, True, False, WD_ALIGN_PARAGRAPH.CENTER, 18, 12),
             (1, "Heading 2", 13.0, True, False, WD_ALIGN_PARAGRAPH.LEFT, 12, 6),
@@ -263,16 +259,17 @@ class DocAutoFixer:
             if rule and rule.indent_cm > 0:
                 pf_h.left_indent = Cm(rule.indent_cm)
 
-        # 7. Configure Caption Style
+        # Caption style
         if "Caption" in styles:
             cap_style = styles["Caption"]
             cap_style.font.name = body_font
             cap_style.font.size = Pt(config.caption.table_caption_font_size_pt)
+            cap_style.font.bold = config.caption.table_caption_bold
             cls.set_font_in_rpr(cap_style._element.get_or_add_rPr(), body_font)
             if cap_style.paragraph_format.line_spacing is None:
                 cap_style.paragraph_format.line_spacing = min(prev_normal_ls, 1.15)
 
-        # 8. Configure List styles (matches Normal typography, preserves user/list indents)
+        # List styles (inherit Normal font/size, keep existing list indents)
         for list_style_name in ("List Paragraph", "List Bullet", "List Number"):
             if list_style_name in styles:
                 lp = styles[list_style_name]
@@ -284,9 +281,9 @@ class DocAutoFixer:
                 pf_lp.line_spacing = config.body_text.line_spacing_value
                 pf_lp.space_before = Pt(config.body_text.space_before_pt)
                 pf_lp.space_after = Pt(config.body_text.space_after_pt)
-                # Indents (left_indent, first_line_indent) remain untouched from user document
+                # keep existing user list indents
 
-        # 9. Configure Table Text Style (matches Normal typography, suppresses first-line indent)
+        # Table Text style (inherit Normal typography, suppress first-line indent)
         try:
             tbl_style = styles["Table Text"]
         except KeyError:
@@ -309,7 +306,7 @@ class DocAutoFixer:
 
     @classmethod
     def fix_margins(cls, doc: Document, config: InspectionRuleConfig):
-        """Normalize page margins for all sections in the document."""
+        """set section page margins from rule config"""
         for section in doc.sections:
             section.top_margin = Cm(config.page_margin.top_cm)
             section.bottom_margin = Cm(config.page_margin.bottom_cm)
@@ -318,7 +315,7 @@ class DocAutoFixer:
 
     @classmethod
     def fix_table_caption_positions(cls, doc: Document, config: InspectionRuleConfig):
-        """Move table captions above the table if configured for ABOVE, skipping cover page tables."""
+        """move table captions above their table, skipping cover tables"""
         if config.caption.table_caption_position != "ABOVE":
             return
 
@@ -335,7 +332,7 @@ class DocAutoFixer:
                 if tbl_idx in cover_tables:
                     continue
 
-                # Check if caption is already above
+                # check if caption is already above
                 prev_text = ""
                 for j in range(i - 1, -1, -1):
                     if elements[j].tag.endswith("p"):
@@ -346,7 +343,7 @@ class DocAutoFixer:
                 if cls.TABLE_CAPTION_REGEX.search(prev_text):
                     continue
 
-                # Look at the immediate next non-empty paragraph
+                # check next non-empty paragraph below table
                 for j in range(i + 1, len(elements)):
                     if elements[j].tag.endswith("p"):
                         p_elem = elements[j]
@@ -363,11 +360,9 @@ class DocAutoFixer:
         heading_numbering: Optional[Dict[str, Any]] = None
     ) -> Tuple[str, str]:
         """
-        Configure or update Word OpenXML Multilevel List in word/numbering.xml
-        linked to styles Heading 1 through Heading 5.
+        update Word multilevel list in word/numbering.xml linked to Heading 1-5
 
-        Preserves existing user document positions/indents (and existing Heading 1 format when
-        heading_numbering.mode == 'preserve'), otherwise applies configured multilevel list defaults.
+        keeps user indents (and Heading 1 format when mode == 'preserve')
         """
         num_part = cls._ensure_numbering_part(doc)
         numbering_elm = num_part._element
@@ -391,7 +386,7 @@ class DocAutoFixer:
         }
         h1_num_fmt = style_map.get(num_style_raw.lower(), num_style_raw)
 
-        # 1. Check if an abstractNum linked to Heading1 already exists in user doc
+        # reuse existing abstractNum linked to Heading1 if present
         target_abs = None
         target_abs_id = None
         for abs_elm in numbering_elm.findall(qn("w:abstractNum")):
@@ -406,7 +401,7 @@ class DocAutoFixer:
 
         had_existing_list = target_abs is not None
 
-        # If not found, create a new abstractNum
+        # otherwise create a new abstractNum
         if target_abs is None:
             existing_abs_ids = [
                 int(a.get(qn("w:abstractNumId")))
@@ -530,7 +525,7 @@ class DocAutoFixer:
                 ind.set(qn("w:hanging"), def_ind[1])
                 pPr.append(ind)
 
-        # Find or create w:num referencing target_abs_id
+        # find or create w:num for target_abs_id
         target_num_id = None
         for num in numbering_elm.findall(qn("w:num")):
             abs_ref = num.find(qn("w:abstractNumId"))
@@ -552,7 +547,7 @@ class DocAutoFixer:
             num.append(abs_ref)
             numbering_elm.append(num)
 
-        # Link styles Heading 1 through Heading 5 in styles.xml to this numId
+        # link Heading 1..5 in styles.xml to this numId
         styles_elm = doc.styles.element
         for ilvl, pStyle_val, _, _, _, _ in lvl_formats:
             for style_elm in styles_elm.findall(qn("w:style")):
@@ -600,7 +595,7 @@ class DocAutoFixer:
         final_title: str,
         unnumbered: bool = False,
     ):
-        """Apply target heading style, alignment, numbering suppression/inheritance, and run font sync."""
+        """apply target heading style, alignment, numbering, and font sync"""
         if style_name in doc.styles:
             p.style = doc.styles[style_name]
         h_align = ALIGNMENT_MAP.get(rule.alignment.upper(), fallback_align) if rule else fallback_align
@@ -640,10 +635,7 @@ class DocAutoFixer:
         target_paragraphs: Optional[Set[int]] = None,
         heading_numbering: Optional[Dict[str, Any]] = None,
     ):
-        """
-        Identify paragraph types, assign proper styles, and clean conflicting run overrides.
-        If target_paragraphs is specified, only those paragraph indices are modified.
-        """
+        """assign styles and normalize paragraphs (or only target_paragraphs when given)"""
         body_font = config.body_text.font_family[0]
         body_size = config.body_text.font_size_pt
         in_bibliography = False
@@ -664,7 +656,12 @@ class DocAutoFixer:
             body_font_size=body_size,
             max_heading_levels=max_levels,
         )
-        unassigned_map = {u["paragraph_index"]: u["expected_style"] for u in struct.unassigned_headings}
+        # skip unconfirmed Tier 2 visual headings unless explicitly selected
+        unassigned_map = {
+            u["paragraph_index"]: u["expected_style"]
+            for u in struct.unassigned_headings
+            if not u.get("requires_confirmation") or (target_paragraphs is not None and u["paragraph_index"] in target_paragraphs)
+        }
 
         heading_specs = [
             (1, "Heading 1", h0_rule, 14.0, True, False, WD_ALIGN_PARAGRAPH.CENTER, cls.HEADING_1_REGEX),
@@ -685,11 +682,11 @@ class DocAutoFixer:
             style_name = p.style.name if p.style else ""
             style_lower = style_name.lower()
 
-            # Preserve TOC / List of Tables / List of Figures index entries untouched before Bibliography scan
+            # skip TOC / index lines before bibliography detection
             if is_toc_or_index_entry(p, text):
                 continue
 
-            # Check if this paragraph starts the bibliography section (including prefixed chapters)
+            # bibliography start check
             clean_bib = strip_existing_heading_prefix(text)
             if cls.BIBLIOGRAPHY_TITLE_REGEX.match(clean_bib):
                 in_bibliography = True
@@ -707,11 +704,10 @@ class DocAutoFixer:
             assigned_style = unassigned_map.get(p_idx)
             is_any_official_heading = style_lower in ("heading 1", "heading 2", "heading 3", "heading 4", "heading 5")
 
-            # Match Heading 1..5
+            # heading 1..5
             matched_heading = False
             for lvl, s_name, rule, def_sz, def_bold, def_italic, def_align, regex in heading_specs:
-                # If StructureExtractor detected a missing/mismatched Heading level (including on List Paragraph or wrong Heading X),
-                # assigned_style takes absolute precedence over the paragraph's existing broken style.
+                # structure_extractor's assigned_style overrides broken styles (e.g. List Paragraph or wrong Heading X)
                 is_official = (style_lower == s_name.lower()) and (not assigned_style)
                 is_pattern = bool(regex.match(text)) and is_likely_heading_text(text, False)
                 if lvl == 1:
@@ -763,14 +759,42 @@ class DocAutoFixer:
             if matched_heading:
                 continue
 
-            # Captions for Tables and Figures (do NOT replace p.text so Word fldSimple numbers stay intact)
-            if style_lower == "caption" or cls.TABLE_CAPTION_REGEX.match(text) or cls.FIGURE_CAPTION_REGEX.match(text):
+            # captions (do not overwrite p.text so <w:fldSimple> numbers stay intact)
+            is_tbl_cap = bool(cls.TABLE_CAPTION_REGEX.match(text))
+            is_fig_cap = bool(cls.FIGURE_CAPTION_REGEX.match(text))
+            if style_lower == "caption" or is_tbl_cap or is_fig_cap:
                 if "Caption" in doc.styles:
                     p.style = doc.styles["Caption"]
                 cls.clear_first_line_indent(p)
+                if is_fig_cap:
+                    p.paragraph_format.alignment = ALIGNMENT_MAP.get(config.caption.figure_caption_alignment.upper(), WD_ALIGN_PARAGRAPH.CENTER)
+                elif is_tbl_cap:
+                    p.paragraph_format.alignment = ALIGNMENT_MAP.get(config.caption.table_caption_alignment.upper(), WD_ALIGN_PARAGRAPH.LEFT)
+                cap_sz = config.caption.figure_caption_font_size_pt if is_fig_cap else config.caption.table_caption_font_size_pt
+                cap_bold = config.caption.figure_caption_bold if is_fig_cap else config.caption.table_caption_bold
+                for run in p.runs:
+                    if not run.text.strip():
+                        continue
+                    run.font.name = body_font
+                    run.font.size = Pt(cap_sz)
+                    run.font.bold = cap_bold
+                    cls.set_font_in_rpr(run._r.get_or_add_rPr(), body_font)
                 continue
 
-            # Bibliography references entries
+            # source / note lines below tables or figures
+            if re.match(r"^(Nguồn|Source)\s*:", text, re.IGNORECASE):
+                p.style = doc.styles["Normal"]
+                p.paragraph_format.first_line_indent = None
+                for run in p.runs:
+                    if not run.text.strip():
+                        continue
+                    run.font.name = body_font
+                    run.font.size = Pt(config.caption.note_font_size_pt)
+                    run.font.italic = config.caption.note_italic
+                    cls.set_font_in_rpr(run._r.get_or_add_rPr(), body_font)
+                continue
+
+            # bibliography entries
             if in_bibliography:
                 p.style = doc.styles["Normal"]
                 p.paragraph_format.line_spacing = 1.0
@@ -781,7 +805,7 @@ class DocAutoFixer:
                     p.paragraph_format.first_line_indent = Cm(-config.citation.hanging_indent_cm)
                 continue
 
-            # Regular body or list paragraph
+            # body or list paragraph
             is_list = "list" in style_lower or (
                 p._p.pPr is not None and p._p.pPr.numPr is not None and p._p.pPr.numPr.numId is not None and p._p.pPr.numPr.numId.val != 0
             )
@@ -805,7 +829,7 @@ class DocAutoFixer:
             elif is_list:
                 p.paragraph_format.line_spacing = config.body_text.line_spacing_value
 
-            # Clean up inline run fonts while preserving bold/italic markers
+            # normalize inline run fonts while keeping bold/italic
             for run in p.runs:
                 if not run.text.strip():
                     continue
@@ -816,11 +840,7 @@ class DocAutoFixer:
 
     @classmethod
     def normalize_tables(cls, doc: Document, config: InspectionRuleConfig):
-        """
-        Assign 'Table Text' style and clear first-line indentation for all body table cells
-        so cell content never inherits 1cm paragraph indentation from Normal style, while leaving
-        cover page metadata tables intact.
-        """
+        """assign 'Table Text' style and clear indent on body tables, skipping cover tables"""
         body_font = config.body_text.font_family[0]
         body_size = config.body_text.font_size_pt
         table_style = doc.styles["Table Text"] if "Table Text" in doc.styles else None
@@ -843,6 +863,63 @@ class DocAutoFixer:
                                 cls.set_font_in_rpr(run._r.get_or_add_rPr(), body_font)
 
     @classmethod
+    def preview_auto_fix_plan(
+        cls,
+        doc_source: Union[str, Path, BinaryIO],
+        config: InspectionRuleConfig,
+        selection: Optional[dict] = None,
+    ) -> Dict[str, Any]:
+        """build a dry-run change plan without mutating the document"""
+        doc = Document(doc_source)
+        body_size = config.body_text.font_size_pt
+        max_levels = max((h.level + 1 for h in config.headings), default=len(config.headings))
+        struct = StructureExtractor.extract_structure(
+            doc,
+            body_font_size=body_size,
+            max_heading_levels=max_levels,
+        )
+
+        heading_changes = []
+        for u in struct.unassigned_headings:
+            requires_confirm = bool(u.get("requires_confirmation", False))
+            heading_changes.append({
+                "paragraph_index": u["paragraph_index"],
+                "text_preview": u["text"][:80],
+                "style_before": u["actual_style"],
+                "style_after": u["expected_style"],
+                "confidence": u.get("confidence") or ("LOW" if requires_confirm else "HIGH"),
+                "requires_confirmation": requires_confirm,
+                "selected_by_default": not requires_confirm,
+            })
+
+        margin_rule = config.page_margin
+        margin_mismatches = 0
+        for sec in doc.sections:
+            if any(
+                m is None
+                for m in (sec.top_margin, sec.bottom_margin, sec.left_margin, sec.right_margin)
+            ):
+                margin_mismatches += 1
+                continue
+            if (
+                abs(round(sec.top_margin.cm, 2) - margin_rule.top_cm) > margin_rule.tolerance_cm
+                or abs(round(sec.bottom_margin.cm, 2) - margin_rule.bottom_cm) > margin_rule.tolerance_cm
+                or abs(round(sec.left_margin.cm, 2) - margin_rule.left_cm) > margin_rule.tolerance_cm
+                or abs(round(sec.right_margin.cm, 2) - margin_rule.right_cm) > margin_rule.tolerance_cm
+            ):
+                margin_mismatches += 1
+
+        return {
+            "preset_id": config.id,
+            "total_heading_candidates": len(heading_changes),
+            "high_confidence_count": sum(1 for c in heading_changes if not c["requires_confirmation"]),
+            "requires_confirmation_count": sum(1 for c in heading_changes if c["requires_confirmation"]),
+            "margin_sections_to_fix": margin_mismatches,
+            "styles_to_normalize": ["Normal", "Heading 1", "Heading 2", "Heading 3", "Heading 4", "Heading 5", "Caption", "Table Text"],
+            "heading_changes": heading_changes,
+        }
+
+    @classmethod
     def auto_fix_document(
         cls,
         doc_source: Union[str, Path, BinaryIO],
@@ -851,22 +928,18 @@ class DocAutoFixer:
         mode: str = "full",
     ) -> BytesIO:
         """
-        Execute the normalization pipeline on a document and return the modified file stream.
+        run normalization pipeline and return DOCX bytes
 
-        mode:
-          - 'styles_only': Configures styles.xml, numbering.xml (multilevel list), and margins,
-            leaving document content, paragraphs, and tables completely untouched.
-          - 'full': Configures styles, numbering, margins, captions, paragraphs, and tables.
+        - styles_only: updates styles.xml, numbering.xml, and margins without editing text
+        - full: updates styles, numbering, margins, captions, paragraphs, and tables
         """
         doc = Document(doc_source)
 
-        # 1. Update style definitions in the document
         cls.configure_document_styles(doc, config)
 
         heading_numbering = selection.get("heading_numbering", None) if selection else None
         cls.ensure_heading_multilevel_list(doc, heading_numbering)
 
-        # 2. Fix page margins if no selection passed or explicitly selected
         fix_margins = selection is None or selection.get("fix_margins", False)
         if fix_margins:
             cls.fix_margins(doc, config)
@@ -881,7 +954,7 @@ class DocAutoFixer:
             output_stream.seek(0)
             return output_stream
 
-        # Mode 2 (full): Apply to content
+        # mode 2 (full): apply to document content
         fix_captions = selection is None or selection.get("fix_captions", False)
         if fix_captions:
             cls.fix_table_caption_positions(doc, config)

@@ -1,13 +1,20 @@
 import re
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Set
 from docx import Document
 from backend.app.schemas.rule_schema import InspectionRuleConfig
 from backend.app.models.report_models import IssueItem, LocationInfo
-from backend.app.services.docx_parser.structure_extractor import StructureExtractor
-from backend.app.services.docx_parser.style_extractor import get_visible_text, is_toc_or_index_entry
+from backend.app.services.docx_parser.structure_extractor import StructureExtractor, DocumentStructure
+from backend.app.services.docx_parser.style_extractor import (
+    get_visible_text,
+    is_toc_or_index_entry,
+    get_effective_font_size,
+    get_effective_bold,
+    get_effective_italic,
+    get_effective_alignment,
+)
 
 class CaptionInspector:
-    """Inspects table and figure caption presence, format, relative positioning, and numbering sequence."""
+    """check table/figure caption presence, position, and numbering sequence"""
 
     CAPTION_TABLE_REGEX = re.compile(
         r"^(Bảng|Table)\s+((?:[IVXLCDM]+|\d+)(?:\.\d+)?)",
@@ -19,14 +26,15 @@ class CaptionInspector:
     )
 
     @classmethod
-    def _inspect_caption_sequences(cls, doc: Document) -> List[IssueItem]:
-        """Inspect sequence continuity and detect skipped or duplicate table and figure captions."""
+    def _inspect_caption_sequences(cls, doc: Document, cover_set: Optional[Set[int]] = None) -> List[IssueItem]:
+        """check skipped or duplicate table and figure caption numbers"""
         issues: List[IssueItem] = []
 
         seen_items: Dict[str, Dict[int, int]] = {}
         prev_items: Dict[str, Optional[int]] = {}
         prev_labels: Dict[str, Optional[str]] = {}
-        _, cover_set = StructureExtractor.detect_sections_and_cover(doc)
+        if cover_set is None:
+            _, cover_set = StructureExtractor.detect_sections_and_cover(doc)
 
         for p_idx, p in enumerate(doc.paragraphs, start=1):
             if p_idx in cover_set:
@@ -35,7 +43,7 @@ class CaptionInspector:
             if not text_strip:
                 continue
 
-            # Ignore Word generated table of figures, TOC, or dot/tab index entries
+            # skip TOC / list of figures index lines
             if is_toc_or_index_entry(p, text_strip):
                 continue
 
@@ -73,7 +81,7 @@ class CaptionInspector:
                 prev_items[group_key] = None
                 prev_labels[group_key] = None
 
-            # 1. Duplicate check
+            # duplicate caption number
             item_name = "bảng" if category == "TABLE" else "hình/biểu đồ"
             if item_idx in seen_items[group_key]:
                 orig_p_idx = seen_items[group_key][item_idx]
@@ -88,7 +96,7 @@ class CaptionInspector:
                     suggestion=f"Đánh số lại {item_name} này hoặc kiểm tra các mục bị trùng lặp."
                 ))
             else:
-                # 2. Sequence continuity check
+                # sequence continuity check
                 prev_idx = prev_items[group_key]
                 prev_lbl = prev_labels[group_key]
                 if prev_idx is not None:
@@ -122,7 +130,7 @@ class CaptionInspector:
                             suggestion=f"Kiểm tra thứ tự các {item_name} hoặc đánh số lại theo thứ tự tăng dần."
                         ))
                 elif item_idx > 1:
-                    # Starts at 2 or higher instead of 1
+                    # starts at 2+ instead of 1
                     missing_start = [f"{prefix}{i}" for i in range(1, item_idx)]
                     issues.append(IssueItem(
                         category="CAPTION",
@@ -144,22 +152,195 @@ class CaptionInspector:
 
         return issues
 
+    NOTE_PREFIX_REGEX = re.compile(r"^(Nguồn|Source)\s*:", re.IGNORECASE)
+
     @classmethod
-    def inspect(cls, doc: Document, config: InspectionRuleConfig) -> List[IssueItem]:
+    def _inspect_caption_and_note_formatting(
+        cls,
+        doc: Document,
+        config: InspectionRuleConfig,
+        cover_set: Set[int],
+    ) -> List[IssueItem]:
+        """check font size, weight, alignment of table/figure captions and source notes"""
+        issues: List[IssueItem] = []
+        rule = config.caption
+
+        for p_idx, p in enumerate(doc.paragraphs, start=1):
+            if p_idx in cover_set:
+                continue
+            style_lower = (p.style.name or "").lower() if p.style else ""
+            if style_lower.startswith("heading"):
+                continue
+            text_strip = get_visible_text(p._p).strip()
+            if not text_strip or is_toc_or_index_entry(p, text_strip):
+                continue
+
+            first_run = next((r for r in p.runs if r.text.strip()), None)
+            if first_run is None:
+                continue
+
+            is_tbl_cap = bool(cls.CAPTION_TABLE_REGEX.match(text_strip))
+            is_fig_cap = bool(cls.CAPTION_FIGURE_REGEX.match(text_strip))
+            if is_tbl_cap or is_fig_cap:
+                exp_sz = rule.table_caption_font_size_pt if is_tbl_cap else rule.figure_caption_font_size_pt
+                exp_bold = rule.table_caption_bold if is_tbl_cap else rule.figure_caption_bold
+                exp_align = (rule.table_caption_alignment if is_tbl_cap else rule.figure_caption_alignment).upper()
+                label = "tên bảng" if is_tbl_cap else "tên hình"
+
+                actual_sz = get_effective_font_size(first_run, p, doc)
+                actual_bold = get_effective_bold(p, doc)
+                actual_align = get_effective_alignment(p)
+
+                mismatches = []
+                if abs(actual_sz - exp_sz) > 0.5:
+                    mismatches.append(f"cỡ chữ {actual_sz}pt (quy định {exp_sz}pt)")
+                if actual_bold != exp_bold:
+                    mismatches.append(f"{'in đậm' if actual_bold else 'không đậm'} (quy định {'in đậm' if exp_bold else 'không đậm'})")
+                align_ok = (actual_align == exp_align) or (exp_align == "LEFT" and actual_align == "JUSTIFY")
+                if not align_ok:
+                    mismatches.append(f"căn lề {actual_align} (quy định {exp_align})")
+
+                if mismatches:
+                    issues.append(IssueItem(
+                        category="CAPTION",
+                        severity="WARNING",
+                        code="CAPTION_FORMAT_INVALID",
+                        message=f"Định dạng {label} chưa đúng quy chuẩn: {'; '.join(mismatches)}.",
+                        expected=f"{exp_sz}pt, {'Đậm' if exp_bold else 'Thường'}, {exp_align}",
+                        actual="; ".join(mismatches),
+                        location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
+                        suggestion=f"Chuẩn hóa định dạng {label} theo cỡ {exp_sz}pt và căn lề {exp_align}.",
+                        fixable=False,
+                    ))
+                continue
+
+            if cls.NOTE_PREFIX_REGEX.match(text_strip):
+                actual_sz = get_effective_font_size(first_run, p, doc)
+                actual_italic = get_effective_italic(p, doc)
+                note_mismatches = []
+                if abs(actual_sz - rule.note_font_size_pt) > 0.5:
+                    note_mismatches.append(f"cỡ chữ {actual_sz}pt (quy định {rule.note_font_size_pt}pt)")
+                if rule.note_italic and not actual_italic:
+                    note_mismatches.append("chưa in nghiêng")
+                if note_mismatches:
+                    issues.append(IssueItem(
+                        category="CAPTION",
+                        severity="WARNING",
+                        code="CAPTION_NOTE_FORMAT_INVALID",
+                        message=f"Định dạng dòng Nguồn/Ghi chú chưa đúng quy chuẩn: {'; '.join(note_mismatches)}.",
+                        expected=f"{rule.note_font_size_pt}pt" + (", In nghiêng" if rule.note_italic else ""),
+                        actual="; ".join(note_mismatches),
+                        location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
+                        suggestion=f"Định dạng dòng nguồn với cỡ chữ {rule.note_font_size_pt}pt" + (" và in nghiêng." if rule.note_italic else "."),
+                        fixable=False,
+                    ))
+
+        return issues
+
+    @classmethod
+    def inspect(
+        cls,
+        doc: Document,
+        config: InspectionRuleConfig,
+        doc_struct: Optional[DocumentStructure] = None
+    ) -> List[IssueItem]:
         issues: List[IssueItem] = []
         body = doc._body._element
         elements = list(body)
-        _, cover_set = StructureExtractor.detect_sections_and_cover(doc)
-        cover_tables = StructureExtractor.detect_cover_tables(doc, cover_set)
+        if doc_struct is not None:
+            cover_set = set(doc_struct.cover_page_paragraphs)
+            cover_tables = set(doc_struct.cover_table_indices)
+        else:
+            _, cover_set = StructureExtractor.detect_sections_and_cover(doc)
+            cover_tables = StructureExtractor.detect_cover_tables(doc, cover_set)
 
         table_idx = 0
+        figure_idx = 0
+        p_running_idx = 0
+        table_caption_pattern = re.compile(r"^(Bảng|Table)(\s*[:\.]|\s+\d+|\s+[IVXLCDM]+)", re.IGNORECASE)
+        figure_caption_pattern = re.compile(r"^(Hình|Figure|Biểu đồ|Đồ thị|Sơ đồ|Chart)(\s*[:\.]|\s+\d+|\s+[IVXLCDM]+)", re.IGNORECASE)
+
         for i, elem in enumerate(elements):
-            if elem.tag.endswith('tbl'):
+            if elem.tag.endswith('p'):
+                p_running_idx += 1
+                if p_running_idx in cover_set:
+                    continue
+                if elem.xpath('.//w:drawing') or elem.xpath('.//w:pict'):
+                    figure_idx += 1
+                    prev_fig_text = ""
+                    for j in range(i - 1, -1, -1):
+                        if elements[j].tag.endswith('p'):
+                            prev_fig_text = get_visible_text(elements[j])
+                            if prev_fig_text.strip():
+                                break
+                    next_fig_text = ""
+                    for j in range(i + 1, len(elements)):
+                        if elements[j].tag.endswith('p'):
+                            next_fig_text = get_visible_text(elements[j])
+                            if next_fig_text.strip():
+                                break
+
+                    has_fig_above = bool(figure_caption_pattern.search(prev_fig_text.strip()))
+                    has_fig_below = bool(figure_caption_pattern.search(next_fig_text.strip()))
+                    exp_fig_pos = config.caption.figure_caption_position
+
+                    if exp_fig_pos == "BELOW":
+                        if has_fig_above and not has_fig_below:
+                            issues.append(IssueItem(
+                                category="CAPTION",
+                                severity="WARNING",
+                                code="CAPTION_FIGURE_POSITION_INVALID",
+                                message=f"Tên Hình {figure_idx} đang đặt PHÍA TRÊN hình ('{prev_fig_text.strip()[:60]}'). Quy định yêu cầu đặt PHÍA DƯỚI hình.",
+                                expected="PHÍA DƯỚI hình (BELOW)",
+                                actual="PHÍA TRÊN hình (ABOVE)",
+                                location=LocationInfo(paragraph_index=p_running_idx, snippet=prev_fig_text.strip()[:60]),
+                                suggestion="Di chuyển tên hình xuống ngay phía dưới hình.",
+                                fixable=False,
+                            ))
+                        elif not has_fig_below:
+                            issues.append(IssueItem(
+                                category="CAPTION",
+                                severity="WARNING",
+                                code="CAPTION_FIGURE_MISSING",
+                                message=f"Thiếu tên hình phía dưới Hình {figure_idx}.",
+                                expected="Tên hình ở phía dưới",
+                                actual="Không tìm thấy hoặc sai định dạng",
+                                location=LocationInfo(paragraph_index=p_running_idx),
+                                suggestion="Thêm tên hình theo định dạng: Hình X.Y: Tên hình",
+                                fixable=False,
+                            ))
+                    elif exp_fig_pos == "ABOVE":
+                        if has_fig_below and not has_fig_above:
+                            issues.append(IssueItem(
+                                category="CAPTION",
+                                severity="WARNING",
+                                code="CAPTION_FIGURE_POSITION_INVALID",
+                                message=f"Tên Hình {figure_idx} đang đặt PHÍA DƯỚI hình ('{next_fig_text.strip()[:60]}'). Quy định yêu cầu đặt PHÍA TRÊN hình.",
+                                expected="PHÍA TRÊN hình (ABOVE)",
+                                actual="PHÍA DƯỚI hình (BELOW)",
+                                location=LocationInfo(paragraph_index=p_running_idx, snippet=next_fig_text.strip()[:60]),
+                                suggestion="Di chuyển tên hình lên ngay phía trên hình.",
+                                fixable=False,
+                            ))
+                        elif not has_fig_above:
+                            issues.append(IssueItem(
+                                category="CAPTION",
+                                severity="WARNING",
+                                code="CAPTION_FIGURE_MISSING",
+                                message=f"Thiếu tên hình phía trên Hình {figure_idx}.",
+                                expected="Tên hình ở phía trên",
+                                actual="Không tìm thấy hoặc sai định dạng",
+                                location=LocationInfo(paragraph_index=p_running_idx),
+                                suggestion="Thêm tên hình theo định dạng: Hình X.Y: Tên hình",
+                                fixable=False,
+                            ))
+
+            elif elem.tag.endswith('tbl'):
                 table_idx += 1
                 if table_idx in cover_tables:
                     continue
 
-                # Locate the nearest non-empty paragraph immediately before the table
+                # nearest non-empty paragraph before table
                 prev_text = ""
                 for j in range(i - 1, -1, -1):
                     if elements[j].tag.endswith('p'):
@@ -167,7 +348,7 @@ class CaptionInspector:
                         if prev_text.strip():
                             break
 
-                # Locate the nearest non-empty paragraph immediately after the table
+                # nearest non-empty paragraph after table
                 next_text = ""
                 for j in range(i + 1, len(elements)):
                     if elements[j].tag.endswith('p'):
@@ -175,9 +356,8 @@ class CaptionInspector:
                         if next_text.strip():
                             break
 
-                caption_pattern = re.compile(r"^(Bảng|Table)(\s*[:\.]|\s+\d+|\s+[IVXLCDM]+)", re.IGNORECASE)
-                has_caption_above = bool(caption_pattern.search(prev_text.strip()))
-                has_caption_below = bool(caption_pattern.search(next_text.strip()))
+                has_caption_above = bool(table_caption_pattern.search(prev_text.strip()))
+                has_caption_below = bool(table_caption_pattern.search(next_text.strip()))
 
                 expected_pos = config.caption.table_caption_position
 
@@ -203,22 +383,36 @@ class CaptionInspector:
                             expected="Tên bảng ở phía trên",
                             actual="Không tìm thấy hoặc sai định dạng",
                             location=LocationInfo(table_index=table_idx),
-                            suggestion="Thêm tên bảng theo định dạng: Bảng X.Y: Tên bảng"
+                            suggestion="Thêm tên bảng theo định dạng: Bảng X.Y: Tên bảng",
+                            fixable=False,
                         ))
                 elif expected_pos == "BELOW":
                     if has_caption_above and not has_caption_below:
                         issues.append(IssueItem(
                             category="CAPTION",
-                            severity="ERROR",
+                            severity="WARNING",
                             code="CAPTION_TABLE_POSITION_INVALID",
                             message=f"Tên Bảng {table_idx} đặt PHÍA TRÊN bảng. Quy định yêu cầu đặt PHÍA DƯỚI.",
                             expected="PHÍA DƯỚI bảng (BELOW)",
                             actual="PHÍA TRÊN bảng (ABOVE)",
                             location=LocationInfo(table_index=table_idx, snippet=prev_text.strip()[:60]),
-                            suggestion="Chuyển đoạn văn tên bảng xuống phía dưới bảng."
+                            suggestion="Chuyển đoạn văn tên bảng xuống phía dưới bảng.",
+                            fixable=True,
+                        ))
+                    elif not has_caption_below:
+                        issues.append(IssueItem(
+                            category="CAPTION",
+                            severity="WARNING",
+                            code="CAPTION_TABLE_MISSING",
+                            message=f"Thiếu tên bảng phía dưới Bảng {table_idx}.",
+                            expected="Tên bảng ở phía dưới",
+                            actual="Không tìm thấy hoặc sai định dạng",
+                            location=LocationInfo(table_index=table_idx),
+                            suggestion="Thêm tên bảng theo định dạng: Bảng X.Y: Tên bảng",
+                            fixable=False,
                         ))
 
-        # Check caption numbering sequences and duplicates
-        issues.extend(cls._inspect_caption_sequences(doc))
+        issues.extend(cls._inspect_caption_sequences(doc, cover_set=cover_set))
+        issues.extend(cls._inspect_caption_and_note_formatting(doc, config, cover_set))
 
         return issues

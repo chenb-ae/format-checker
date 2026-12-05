@@ -33,10 +33,7 @@ class DocumentStructure(BaseModel):
     bibliography_heading_index: Optional[int] = None
 
 def is_likely_heading_text(text: str, is_official_style: bool = False) -> bool:
-    """
-    Determine if text represents a genuine section heading title,
-    rather than body text, bullet point, caption, image placeholder, or table source note.
-    """
+    """true if text looks like a heading rather than body text, bullet, caption, or note"""
     if is_official_style:
         return True
     text_clean = text.strip()
@@ -44,16 +41,16 @@ def is_likely_heading_text(text: str, is_official_style: bool = False) -> bool:
     max_len = 160 if is_numbered_prefix else 110
     if not text_clean or len(text_clean) >= max_len:
         return False
-    # List bullets or symbols
+    # list bullets or symbols
     if text_clean.startswith(('•', '-', '–', '—', '*', 'o ', '', '', '■', '▪')):
         return False
-    # Captions (numbered like 'Bảng 1.1', 'Table 2:', NOT real chapter titles like 'BẢNG TỔNG HỢP...')
+    # captions (numbered like 'Bảng 1.1', not titles like 'BẢNG TỔNG HỢP...')
     if re.match(r"^(bảng|hình|table|figure|biểu\s+đồ|sơ\s+đồ|chart)\s*(?:[:\.]|\d+|[ivxlcdm]+\b)", text_clean, re.IGNORECASE):
         return False
-    # Image placeholders or source citations
+    # image placeholders or source notes
     if text_clean.startswith(('[---', '---', '[Hình', '[Image', 'Nguồn:', 'Source:')):
         return False
-    # Entirely parenthesized/bracketed notes or formula equations (allow headings ending with acronyms like '(CBF)' or '(sp_...)')
+    # parenthesized notes or equations (allow trailing acronyms like '(CBF)')
     if (
         (text_clean.startswith('(') and text_clean.endswith(')'))
         or (text_clean.startswith('[') and text_clean.endswith(']'))
@@ -62,10 +59,9 @@ def is_likely_heading_text(text: str, is_official_style: bool = False) -> bool:
         return False
     if '=' in text_clean and any(op in text_clean for op in ('+', '-', '*', '/')):
         return False
-    # Must start with alphanumeric character
     if not text_clean[0].isalnum():
         return False
-    # Cover and institution header lines (Vietnamese & English)
+    # cover and institution header lines (vi & en)
     if text_clean.lower().startswith((
         'báo cáo', 'đơn vị đào tạo', 'trường đại học', 'bộ giáo dục',
         'cán bộ hướng dẫn', 'sinh viên thực hiện', 'giảng viên hướng dẫn',
@@ -74,19 +70,19 @@ def is_likely_heading_text(text: str, is_official_style: bool = False) -> bool:
         'submitted by', 'academic year',
     )):
         return False
-    # Colon separator: verify it is not a body sentence description
+    # reject body descriptions with colons
     if ':' in text_clean:
         _, suffix = text_clean.split(':', 1)
         suffix = suffix.strip()
         if suffix.endswith('.') or (not is_numbered_prefix and len(suffix.split()) > 16):
             return False
-    # Real headings do not end in sentence punctuation
+    # headings do not end in sentence punctuation
     if text_clean.endswith(('.', ':', ';', ',')):
         return False
     return True
 
 class StructureExtractor:
-    """Extracts hierarchical outline structure, detects sections/cover, and verifies heading styles."""
+    """extract outline tree, detect sections/cover, and check heading styles"""
 
     HEADING_STYLE_PATTERN = re.compile(r"^heading\s*(\d+)$", re.IGNORECASE)
     NUMBERED_HEADING_PATTERN = re.compile(
@@ -107,7 +103,7 @@ class StructureExtractor:
 
     @staticmethod
     def get_xml_ilvl(paragraph) -> Optional[int]:
-        """Read XML <w:ilvl> from paragraph properties if present."""
+        """read XML <w:ilvl> from paragraph properties"""
         try:
             pPr = paragraph._p.pPr
             if pPr is not None and pPr.numPr is not None:
@@ -120,7 +116,7 @@ class StructureExtractor:
 
     @classmethod
     def detect_sections_and_cover(cls, doc: Document) -> Tuple[Dict[int, int], Set[int]]:
-        """Map paragraph indices to section index and detect cover page paragraphs."""
+        """map paragraph indices to sections and detect cover paragraphs"""
         para_sec_map: Dict[int, int] = {}
         curr_sec = 1
         sec_paras: Dict[int, List[int]] = {}
@@ -142,14 +138,14 @@ class StructureExtractor:
             'supervisor', 'student', 'submitted by', 'instructor', 'academic year', 'năm học'
         ]
 
-        # Multi-section document cover check on section 1
+        # cover check on section 1 in multi-section docs
         front_matter_stop = re.compile(
             r"^(CHƯƠNG\s+|CHAPTER\s+|MỤC\s+LỤC|TABLE\s+OF\s+CONTENTS|DANH\s+MỤC|DANH\s+SÁCH|LIST\s+OF|"
             r"LỜI\s+CẢM\s+ƠN|ACKNOWLEDGEMENTS?|LỜI\s+MỞ\s+ĐẦU|TÓM\s+TẮT|ABSTRACT|INTRODUCTION)\b",
             re.IGNORECASE
         )
 
-        # Scan leading paragraphs before first structural heading/front-matter header or section break
+        # scan leading paragraphs before first structural heading or section break
         cand: List[int] = []
         for p_idx, p in enumerate(doc.paragraphs, start=1):
             txt = get_visible_text(p._p).strip()
@@ -186,7 +182,7 @@ class StructureExtractor:
 
     @classmethod
     def detect_cover_tables(cls, doc: Document, cover_set: Set[int]) -> Set[int]:
-        """Identify 1-based table indices residing inside the detected cover page range."""
+        """return 1-based indices of tables inside the cover page range"""
         if not cover_set:
             return set()
         max_cover_p = max(cover_set)
@@ -211,17 +207,15 @@ class StructureExtractor:
         after_appendix: bool = False,
     ) -> Tuple[Optional[int], Optional[str], Optional[str]]:
         """
-        Tier 1: Identify numbered heading level from keywords, numeric patterns, or Word XML ilvl.
-        Numbered chapter/decimal prefixes are checked before unnumbered section names so e.g.
-        '1.1 Danh mục ký hiệu...' maps to Level 2 rather than Level 1.
+        tier 1: detect numbered heading level from keywords, numeric prefixes, or XML ilvl
+        checked before unnumbered section names so '1.1 Danh mục...' maps to level 2
         """
-        # Priority 1: Chapter keyword (must look like a standalone heading title, not body prose)
+        # chapter keyword (standalone title, not prose)
         m_ch = re.search(r"^(?:CHƯƠNG|CHAPTER)\s+(\d+|[IVXLCDM]+)\b", text_strip, re.IGNORECASE)
         if m_ch and is_likely_heading_text(text_strip, is_official):
             return 1, "chapter", m_ch.group(0)
 
-        # Priority 2: Hand-typed decimal numbers (e.g. 1.1, 1.1., 1.1:, 1.1.1.1:, or 1. Title)
-        # Require dot or colon so bare integers like '2026 marked...' never match.
+        # decimal numbers (require dot/colon so bare years like '2026 marked...' do not match)
         m_num = re.match(r"^(\d+(?:\.\d+)+[\.\:]?|\d+[\.\:])\s+\S+", text_strip)
         if m_num and is_likely_heading_text(text_strip, is_official):
             num_str = m_num.group(1).rstrip(".:")
@@ -229,24 +223,24 @@ class StructureExtractor:
             if not (len(parts) == 1 and int(parts[0]) > 20):
                 return len(parts), "hand_typed", num_str
 
-        # Roman numeral subheadings (e.g. I.1)
+        # Roman subheadings (e.g. I.1)
         m_rom = re.match(r"^([IVXLCDM]+(?:\.\d+)+)[\.\:]?\s+\S+", text_strip)
         if m_rom and is_likely_heading_text(text_strip, is_official):
             num_str = m_rom.group(1)
             parts = [part for part in num_str.split('.') if part]
             return len(parts), "hand_typed_roman", num_str
 
-        # Appendix lettered subheadings appearing under APPENDICES / PHỤ LỤC (e.g. A. Research Ethics...)
+        # lettered subheadings under APPENDICES / PHỤ LỤC
         if after_appendix:
             m_app = re.match(r"^([A-Z])\.\s+\S+", text_strip)
             if m_app and is_likely_heading_text(text_strip, is_official):
                 return 2, "appendix_sub", m_app.group(1)
 
-        # Unnumbered standard academic sections (must be front/back-matter header, not body Heading 2)
+        # unnumbered front/back-matter section headers
         if cls.UNNUMBERED_SECTION_PATTERN.match(text_strip) and is_likely_heading_text(text_strip, is_official):
             return 1, "unnumbered_academic", text_strip
 
-        # Priority 3: Word XML auto-numbering (<w:ilvl>) on Normal style
+        # XML auto-numbering (<w:ilvl>) on Normal style
         if p is not None and is_likely_heading_text(text_strip, is_official):
             style_name = p.style.name.lower() if p.style else "normal"
             if style_name in ["normal", "body text", "chữ thường"]:
@@ -264,11 +258,7 @@ class StructureExtractor:
         doc: Optional[Document] = None,
         body_font_name: Optional[str] = None,
     ) -> Optional[tuple]:
-        """
-        Tier 2: Extract sortable visual signature tuple
-        (font_size, is_all_caps, is_distinct_font, is_bold, is_italic)
-        for unnumbered candidate paragraphs with Normal style.
-        """
+        """tier 2: visual signature tuple for unnumbered Normal-style heading candidates"""
         style_name = p.style.name.lower() if p.style else "normal"
         if style_name not in ["normal", "body text", "chữ thường"]:
             return None
@@ -313,10 +303,10 @@ class StructureExtractor:
         max_heading_levels: int = 3
     ) -> DocumentStructure:
         """
-        Extract document structure using deterministic 3-tier heading heuristics:
-        Tier 1: Numbered index and XML auto-numbering
-        Tier 2: Visual signature clustering across whole document
-        Tier 3: Adjacency state machine & style validation
+        extract document structure with 3-tier heuristics:
+        - tier 1: numbered prefix and XML ilvl
+        - tier 2: visual signature clustering
+        - tier 3: adjacency state machine and style check
         """
         structure = DocumentStructure()
         para_sec_map, cover_set = cls.detect_sections_and_cover(doc)
@@ -325,7 +315,7 @@ class StructureExtractor:
         structure.cover_table_indices = sorted(list(cls.detect_cover_tables(doc, cover_set)))
         structure.total_paragraphs_count = len(doc.paragraphs)
 
-        # Map tables occurring after paragraphs to capture table content under headings
+        # map tables following paragraphs to track table content under headings
         tables_after_p: Dict[int, List[int]] = {}
         p_count = 0
         tbl_count = 0
@@ -336,7 +326,7 @@ class StructureExtractor:
                 tbl_count += 1
                 tables_after_p.setdefault(p_count, []).append(tbl_count)
 
-        # Determine dominant prose body font family once so Tier 2 can separate heading-font headings from plain body bold lead-ins
+        # find dominant body font so tier 2 ignores bold lead-ins in body font
         from collections import Counter
         font_votes: Counter = Counter()
         for p in doc.paragraphs:
@@ -347,7 +337,7 @@ class StructureExtractor:
                     font_votes[get_effective_font_name(r0, p, doc)] += 1
         body_main_font = font_votes.most_common(1)[0][0] if font_votes else None
 
-        # 1. First pass: extract Tier 1 levels and collect Tier 2 candidates
+        # pass 1: extract tier 1 levels and collect tier 2 candidates
         para_items = []
         tier2_candidates = []
         after_appendix = False
@@ -371,24 +361,24 @@ class StructureExtractor:
             is_official = bool(m_style)
             official_level = int(m_style.group(1)) if is_official else None
 
-            # Detect Table of Contents title
+            # TOC heading
             if re.match(r"^(MỤC LỤC|TABLE OF CONTENTS)", text_strip, re.IGNORECASE) or style_lower == "toc heading":
                 structure.toc_found = True
                 structure.toc_paragraph_index = p_idx
 
-            # Allow explicitly numbered multi-level Headings trapped in List styles (Word AutoFormat '1.2 Title')
+            # allow numbered headings trapped in List styles (Word AutoFormat '1.2 Title')
             is_list_heading_candidate = style_lower.startswith("list") and bool(
                 re.match(r"^(?:(?:CHƯƠNG|CHAPTER|PHẦN)\s+\d+|\d+\.\d+(?:\.\d+)*[\.\:]?\s+\S+)", text_strip, re.IGNORECASE)
             ) and is_likely_heading_text(text_strip, False)
 
-            # Skip TOC / List of Tables / List of Figures entries and true list bullets
+            # skip TOC / index entries and normal list bullets
             is_toc_entry = (
                 is_toc_or_index_entry(p, text_strip)
                 or style_lower.startswith("caption")
                 or (style_lower.startswith("list") and not is_list_heading_candidate)
             )
 
-            # Detect Bibliography section header (ignoring TOC entry lines like 'TÀI LIỆU THAM KHẢO\t39')
+            # bibliography header (ignore TOC lines like 'TÀI LIỆU THAM KHẢO\t39')
             clean_hdr = strip_heading_prefix.sub("", text_strip).strip()
             if not is_toc_entry and re.match(r"^(TÀI\s+LIỆU\s+THAM\s+KHẢO|REFERENCES|BIBLIOGRAPHY)\b", clean_hdr, re.IGNORECASE):
                 structure.bibliography_heading_index = p_idx
@@ -402,7 +392,7 @@ class StructureExtractor:
                 t1_lvl, t1_kind, t1_str = cls.detect_numbered_level(
                     text_strip, p, is_official=is_official, after_appendix=after_appendix
                 )
-                # Treat plain List Paragraph starting with 1.1.. as hand_typed heading so AutoFix rescues it
+                # treat 1.1.. lines in List style as headings so AutoFix can rescue them
                 if t1_lvl is None and is_list_heading_candidate:
                     t1_lvl, t1_kind, t1_str = cls.detect_numbered_level(text_strip, None, is_official=False, after_appendix=after_appendix)
 
@@ -411,6 +401,13 @@ class StructureExtractor:
                 v_sig = cls.extract_visual_signature(p, body_font_size, doc=doc, body_font_name=body_main_font)
                 if v_sig:
                     tier2_candidates.append(v_sig)
+
+            # compute visual size anchor from official/Tier 1 Heading 1 paragraphs
+            p_size_val = None
+            if is_official or t1_lvl == 1:
+                from backend.app.services.docx_parser.style_extractor import get_effective_font_size
+                r_first = next((r for r in p.runs if r.text.strip()), None)
+                p_size_val = get_effective_font_size(r_first, p, doc) if r_first else None
 
             para_items.append({
                 "p_idx": p_idx,
@@ -422,12 +419,11 @@ class StructureExtractor:
                 "t1_kind": t1_kind,
                 "t1_str": t1_str,
                 "v_sig": v_sig,
+                "p_size": p_size_val,
                 "section_index": para_sec_map.get(p_idx, 1)
             })
 
-        # 2. Tier 2: Rank visual signatures descending
-        # Filter out plain body-sized, body-font, non-all-caps bold lines (e.g. 'Subsystem Collaboration')
-        # whenever an explicit outline OR distinct heading font/larger headings exist.
+        # pass 2: tier 2 visual clustering; drop body-sized bold lines when stronger headings exist
         has_official_outline = any(it["is_official"] for it in para_items)
         has_rich_tier1 = sum(
             1 for it in para_items
@@ -448,7 +444,14 @@ class StructureExtractor:
         for rank, sig in enumerate(unique_sigs, start=1):
             sig_to_level[sig] = min(rank, 4)
 
-        # 3. Second pass: Tier 3 Adjacency State Machine and official outline tree
+        h1_sizes = [
+            it["p_size"] for it in para_items
+            if it.get("p_size") is not None and ((it["is_official"] and it["official_level"] == 1) or it["t1_lvl"] == 1)
+        ]
+        has_h1_anchor = bool(h1_sizes)
+        h1_ref_size = max(h1_sizes) if h1_sizes else None
+
+        # pass 3: tier 3 adjacency state machine and outline tree
         current_node: Optional[HeadingNode] = None
         node_counter = 0
         stack: List[HeadingNode] = []
@@ -467,9 +470,11 @@ class StructureExtractor:
 
             inferred_level = None
             has_tier1 = False
+            detection_tier = 1
+            confidence = "HIGH"
+            requires_confirmation = False
 
-            # Official Heading styles whose explicit prefix contradicts their level (e.g. '1.2 Title' set to Heading 3)
-            # are flagged as unassigned/mismatched so AutoFix reassigns them to their true numbering level.
+            # flag heading styles whose prefix contradicts their assigned level (e.g. '1.2' on Heading 3)
             level_mismatch = (
                 is_official
                 and t1_lvl is not None
@@ -484,11 +489,22 @@ class StructureExtractor:
                 inferred_level = t1_lvl
                 has_tier1 = True
             elif v_sig in sig_to_level:
-                inferred_level = sig_to_level[v_sig]
+                # anchor Tier 2 visual level to H1 size and nearest official parent in stack
+                lvl = sig_to_level[v_sig]
+                if has_h1_anchor and h1_ref_size is not None and v_sig[0] < h1_ref_size - 0.5:
+                    lvl = max(lvl, 2)
+                if stack:
+                    parent_bound = min(stack[-1].level + 1, max(max_heading_levels, 4))
+                    min_floor = 2 if (has_h1_anchor and h1_ref_size is not None and v_sig[0] < h1_ref_size - 0.5) else lvl
+                    lvl = min(max(lvl, min_floor), parent_bound)
+                inferred_level = lvl
                 has_tier1 = False
+                detection_tier = 2
+                confidence = "LOW"
+                requires_confirmation = True
 
             if inferred_level is None:
-                # Regular body paragraph: reset adjacency state machine
+                # body paragraph resets adjacency check
                 prev_heading = None
                 if current_node:
                     current_node.content_paragraph_indices.append(p_idx)
@@ -496,7 +512,6 @@ class StructureExtractor:
                         current_node.table_indices.extend(tables_after_p[p_idx])
                 continue
 
-            # Heading detected
             node_counter += 1
             node = HeadingNode(
                 node_id=node_counter,
@@ -509,7 +524,6 @@ class StructureExtractor:
                 numbering=t1_str
             )
 
-            # Associate any tables immediately following this heading
             has_subsequent_tables = bool(tables_after_p.get(p_idx))
             if has_subsequent_tables:
                 node.table_indices.extend(tables_after_p[p_idx])
@@ -518,7 +532,7 @@ class StructureExtractor:
                 structure.all_headings.append(node)
                 current_node = node
 
-                # Maintain hierarchical tree stack for official headings only
+                # maintain tree stack for official headings only
                 while stack and stack[-1].level >= inferred_level:
                     stack.pop()
 
@@ -545,10 +559,12 @@ class StructureExtractor:
                     "paragraph_index": p_idx,
                     "text": text_strip,
                     "numbering": t1_str,
-                    "section_index": sec_idx
+                    "section_index": sec_idx,
+                    "detection_tier": detection_tier,
+                    "confidence": confidence,
+                    "requires_confirmation": requires_confirmation,
                 })
 
-            # Max level exceeded check
             if inferred_level > max_heading_levels:
                 structure.adjacent_heading_issues.append({
                     "type": "MAX_LEVEL_EXCEEDED",
@@ -557,13 +573,13 @@ class StructureExtractor:
                     "text": text_strip
                 })
 
-            # If the previous heading was followed by a table, that section has table content
+            # reset adjacency when a table sits between two headings
             if prev_heading is not None:
                 prev_p = prev_heading.get("paragraph_index")
                 if prev_p and tables_after_p.get(prev_p):
                     prev_heading = None
 
-            # Adjacency state machine checks
+            # tier 3 adjacency check
             if prev_heading is not None:
                 prev_lvl = prev_heading["level"]
                 prev_snippet = prev_heading["snippet"]
@@ -597,7 +613,7 @@ class StructureExtractor:
                         "prev_snippet": prev_snippet
                     })
 
-            # Update prev_heading (if current heading is immediately followed by a table, reset adjacency)
+            # update prev_heading (reset if followed immediately by a table)
             if has_subsequent_tables:
                 prev_heading = None
             else:

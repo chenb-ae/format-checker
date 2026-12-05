@@ -30,10 +30,13 @@ local_sessions/
 
 # Generated test outputs, scratch scripts & unrelated local artifacts
 test_generators/
+tests/
+project_plan/
 scratch/
 extracted_dinhdang.txt
 DinhDang/
 test_val.docx
+Report.docx
 SRS.docx
 ~$*.docx
 ~$*.doc
@@ -45,3 +48,4 @@ SRS.docx
 .DS_Store
 Thumbs.db
 desktop.ini
+GEMINI.md

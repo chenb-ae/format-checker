@@ -17,6 +17,9 @@ class IssueItem(BaseModel):
     actual: Any = Field(..., description="Actual value extracted from the document")
     location: Optional[LocationInfo] = None
     suggestion: Optional[str] = Field(None, description="Actionable correction recommendation")
+    fixable: bool = True
+    confidence: Optional[str] = None
+    requires_confirmation: bool = False
 
 class CategorySummary(BaseModel):
     category: str
@@ -42,13 +45,13 @@ class DocumentStructureSummary(BaseModel):
 
 class DocumentPreviewElement(BaseModel):
     index: int
-    element_type: str = "paragraph"  # "paragraph" | "table"
+    element_type: str = "paragraph"  # paragraph | table
     text: str = ""
     style_name: str = "Normal"
     is_heading: bool = False
     heading_level: int = 0
     is_caption: bool = False
-    alignment: str = "LEFT"  # "LEFT" | "CENTER" | "RIGHT" | "JUSTIFY"
+    alignment: str = "LEFT"  # LEFT | CENTER | RIGHT | JUSTIFY
     section_index: int = 1
     is_cover: bool = False
     is_toc_or_figure_list: bool = False

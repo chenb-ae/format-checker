@@ -49,7 +49,7 @@ class CaptionRule(BaseModel):
 
 class CitationRule(BaseModel):
     style: str = Field("IEEE", description="IEEE | APA | FOOTNOTE")
-    in_text_pattern: str = Field(r"\[(\d+(?:\s*,\s*\d+)*|\d+\s*-\s*\d+)\]", description="Regex trích dẫn trong bài")
+    in_text_pattern: str = Field(r"\[(\d+(?:\s*[-–—]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–—]\s*\d+)?)*)\]", description="Regex trích dẫn trong bài")
     check_unused_references: bool = Field(True, description="Kiểm tra tài liệu tham khảo không dùng đến")
     check_missing_citations: bool = Field(True, description="Kiểm tra trích dẫn thiếu trong danh mục")
     check_alphabetical_order: bool = Field(False, description="Kiểm tra thứ tự bảng chữ cái ABC (đối với APA)")

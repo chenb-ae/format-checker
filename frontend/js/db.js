@@ -1,21 +1,15 @@
-/**
- * IndexedDB storage manager for persisting inspection history, original DOCX blobs,
- * diagnostic reports, and auto-fixed DOCX files locally on the client's device.
- */
+// IndexedDB manager with separate metadata and binary blob stores
 
 const DB_NAME = "DocxInspectorDB";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = "inspection_history";
+const BLOB_STORE_NAME = "inspection_blobs";
 
 class InspectionDB {
     constructor() {
         this.db = null;
     }
 
-    /**
-     * Open or initialize the IndexedDB database.
-     * @returns {Promise<IDBDatabase>}
-     */
     async openDB() {
         if (this.db) return this.db;
 
@@ -24,10 +18,48 @@ class InspectionDB {
 
             request.onupgradeneeded = (event) => {
                 const db = event.target.result;
+                const tx = event.target.transaction;
+
+                let historyStore;
                 if (!db.objectStoreNames.contains(STORE_NAME)) {
-                    const store = db.createObjectStore(STORE_NAME, { keyPath: "id" });
-                    store.createIndex("createdAt", "createdAt", { unique: false });
-                    store.createIndex("fileName", "fileName", { unique: false });
+                    historyStore = db.createObjectStore(STORE_NAME, { keyPath: "id" });
+                    historyStore.createIndex("createdAt", "createdAt", { unique: false });
+                    historyStore.createIndex("fileName", "fileName", { unique: false });
+                } else {
+                    historyStore = tx.objectStore(STORE_NAME);
+                }
+
+                let blobStore;
+                if (!db.objectStoreNames.contains(BLOB_STORE_NAME)) {
+                    blobStore = db.createObjectStore(BLOB_STORE_NAME, { keyPath: "id" });
+                } else {
+                    blobStore = tx.objectStore(BLOB_STORE_NAME);
+                }
+
+                // migrate v1 inline blobs out of metadata store so summaries avoid loading binary data
+                if (event.oldVersion > 0 && event.oldVersion < 2) {
+                    const cursorReq = historyStore.openCursor();
+                    cursorReq.onsuccess = (e) => {
+                        const cursor = e.target.result;
+                        if (!cursor) return;
+                        const rec = cursor.value;
+                        const origBlob = rec.originalBlob || null;
+                        const fixBlob = rec.fixedBlob || null;
+                        if (origBlob || fixBlob) {
+                            blobStore.put({
+                                id: rec.id,
+                                originalBlob: origBlob,
+                                fixedBlob: fixBlob,
+                            });
+                        }
+                        rec.originalSize = (origBlob && origBlob.size) || rec.fileSize || 0;
+                        rec.fixedSize = (fixBlob && fixBlob.size) || 0;
+                        rec.hasFixed = Boolean(fixBlob);
+                        delete rec.originalBlob;
+                        delete rec.fixedBlob;
+                        cursor.update(rec);
+                        cursor.continue();
+                    };
                 }
             };
 
@@ -43,11 +75,6 @@ class InspectionDB {
         });
     }
 
-    /**
-     * Save a completed document inspection record into IndexedDB.
-     * @param {Object} item
-     * @returns {Promise<string>} Record ID
-     */
     async saveInspection({
         id = `doc_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
         fileName,
@@ -61,69 +88,78 @@ class InspectionDB {
         report,
         fixedBlob = null,
         checkFormat = true,
-        checkCitation = true
+        checkCitation = true,
     }) {
         const db = await this.openDB();
+        const originalSize = (originalBlob && originalBlob.size) || fileSize || 0;
+        const fixedSize = (fixedBlob && fixedBlob.size) || 0;
+
         const record = {
             id,
             fileName,
-            fileSize,
+            fileSize: originalSize,
+            originalSize,
+            fixedSize,
+            hasFixed: Boolean(fixedBlob),
             createdAt: new Date().toISOString(),
             presetId,
             presetName,
             passed,
             totalErrors,
             totalWarnings,
-            originalBlob, // Stored as native Blob
-            report,       // Full inspection report JSON
-            fixedBlob,    // Fixed DOCX Blob if available
+            report,
             checkFormat,
-            checkCitation
+            checkCitation,
+        };
+
+        const blobRecord = {
+            id,
+            originalBlob: originalBlob || null,
+            fixedBlob: fixedBlob || null,
         };
 
         return new Promise((resolve, reject) => {
-            const tx = db.transaction(STORE_NAME, "readwrite");
-            const store = tx.objectStore(STORE_NAME);
-            const request = store.put(record);
+            const tx = db.transaction([STORE_NAME, BLOB_STORE_NAME], "readwrite");
+            tx.objectStore(STORE_NAME).put(record);
+            tx.objectStore(BLOB_STORE_NAME).put(blobRecord);
 
-            request.onsuccess = () => resolve(id);
-            request.onerror = (e) => reject(e.target.error);
+            tx.oncomplete = () => resolve(id);
+            tx.onerror = (e) => reject(e.target.error);
         });
     }
 
-    /**
-     * Update the auto-fixed DOCX file Blob for an existing inspection record.
-     * @param {string} id
-     * @param {Blob} fixedBlob
-     * @returns {Promise<void>}
-     */
     async updateFixedBlob(id, fixedBlob) {
         const db = await this.openDB();
         return new Promise((resolve, reject) => {
-            const tx = db.transaction(STORE_NAME, "readwrite");
-            const store = tx.objectStore(STORE_NAME);
-            const getReq = store.get(id);
+            const tx = db.transaction([STORE_NAME, BLOB_STORE_NAME], "readwrite");
+            const historyStore = tx.objectStore(STORE_NAME);
+            const blobStore = tx.objectStore(BLOB_STORE_NAME);
 
+            const getReq = historyStore.get(id);
             getReq.onsuccess = () => {
                 const record = getReq.result;
                 if (!record) {
                     reject(new Error(`Inspection ${id} not found.`));
                     return;
                 }
-                record.fixedBlob = fixedBlob;
-                const putReq = store.put(record);
-                putReq.onsuccess = () => resolve();
-                putReq.onerror = (e) => reject(e.target.error);
+                record.hasFixed = Boolean(fixedBlob);
+                record.fixedSize = (fixedBlob && fixedBlob.size) || 0;
+                historyStore.put(record);
+
+                const blobReq = blobStore.get(id);
+                blobReq.onsuccess = () => {
+                    const blobRec = blobReq.result || { id, originalBlob: null, fixedBlob: null };
+                    blobRec.fixedBlob = fixedBlob;
+                    blobStore.put(blobRec);
+                };
             };
-            getReq.onerror = (e) => reject(e.target.error);
+
+            tx.oncomplete = () => resolve();
+            tx.onerror = (e) => reject(e.target.error);
         });
     }
 
-    /**
-     * Retrieve lightweight list of all inspection history records (sorted newest first).
-     * Omits large binary blobs for UI performance.
-     * @returns {Promise<Array<Object>>}
-     */
+    // read only metadata store so binary blobs are not loaded into RAM
     async getAllSummaries() {
         const db = await this.openDB();
         return new Promise((resolve, reject) => {
@@ -136,16 +172,15 @@ class InspectionDB {
                 const summaries = records.map((r) => ({
                     id: r.id,
                     fileName: r.fileName,
-                    fileSize: r.fileSize,
+                    fileSize: r.originalSize || r.fileSize || 0,
                     createdAt: r.createdAt,
                     presetId: r.presetId,
                     presetName: r.presetName,
                     passed: r.passed,
                     totalErrors: r.totalErrors,
                     totalWarnings: r.totalWarnings,
-                    hasFixed: !!r.fixedBlob
+                    hasFixed: Boolean(r.hasFixed || r.fixedBlob),
                 }));
-                // Sort descending by creation date
                 summaries.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
                 resolve(summaries);
             };
@@ -153,60 +188,59 @@ class InspectionDB {
         });
     }
 
-    /**
-     * Retrieve full inspection record by ID (including Blobs and report).
-     * @param {string} id
-     * @returns {Promise<Object|null>}
-     */
     async getInspection(id) {
         const db = await this.openDB();
         return new Promise((resolve, reject) => {
-            const tx = db.transaction(STORE_NAME, "readonly");
-            const store = tx.objectStore(STORE_NAME);
-            const request = store.get(id);
+            const tx = db.transaction([STORE_NAME, BLOB_STORE_NAME], "readonly");
+            const historyReq = tx.objectStore(STORE_NAME).get(id);
+            const blobReq = tx.objectStore(BLOB_STORE_NAME).get(id);
 
-            request.onsuccess = () => resolve(request.result || null);
-            request.onerror = (e) => reject(e.target.error);
+            let meta = null;
+            let blobs = null;
+
+            historyReq.onsuccess = () => { meta = historyReq.result || null; };
+            blobReq.onsuccess = () => { blobs = blobReq.result || null; };
+
+            tx.oncomplete = () => {
+                if (!meta) {
+                    resolve(null);
+                    return;
+                }
+                resolve({
+                    ...meta,
+                    originalBlob: (blobs && blobs.originalBlob) || meta.originalBlob || null,
+                    fixedBlob: (blobs && blobs.fixedBlob) || meta.fixedBlob || null,
+                });
+            };
+            tx.onerror = (e) => reject(e.target.error);
         });
     }
 
-    /**
-     * Delete an inspection record by ID.
-     * @param {string} id
-     * @returns {Promise<void>}
-     */
     async deleteInspection(id) {
         const db = await this.openDB();
         return new Promise((resolve, reject) => {
-            const tx = db.transaction(STORE_NAME, "readwrite");
-            const store = tx.objectStore(STORE_NAME);
-            const request = store.delete(id);
+            const tx = db.transaction([STORE_NAME, BLOB_STORE_NAME], "readwrite");
+            tx.objectStore(STORE_NAME).delete(id);
+            tx.objectStore(BLOB_STORE_NAME).delete(id);
 
-            request.onsuccess = () => resolve();
-            request.onerror = (e) => reject(e.target.error);
+            tx.oncomplete = () => resolve();
+            tx.onerror = (e) => reject(e.target.error);
         });
     }
 
-    /**
-     * Clear all inspection history.
-     * @returns {Promise<void>}
-     */
     async clearAll() {
         const db = await this.openDB();
         return new Promise((resolve, reject) => {
-            const tx = db.transaction(STORE_NAME, "readwrite");
-            const store = tx.objectStore(STORE_NAME);
-            const request = store.clear();
+            const tx = db.transaction([STORE_NAME, BLOB_STORE_NAME], "readwrite");
+            tx.objectStore(STORE_NAME).clear();
+            tx.objectStore(BLOB_STORE_NAME).clear();
 
-            request.onsuccess = () => resolve();
-            request.onerror = (e) => reject(e.target.error);
+            tx.oncomplete = () => resolve();
+            tx.onerror = (e) => reject(e.target.error);
         });
     }
 
-    /**
-     * Calculate total storage size occupied by all inspection history records in IndexedDB.
-     * @returns {Promise<{bytes: number, formatted: string, count: number}>}
-     */
+    // sum stored sizes from metadata only (no double-counting, no blob reads)
     async getStorageUsage() {
         const db = await this.openDB();
         return new Promise((resolve, reject) => {
@@ -218,9 +252,9 @@ class InspectionDB {
                 const records = request.result || [];
                 let totalBytes = 0;
                 records.forEach((r) => {
-                    if (r.fileSize) totalBytes += r.fileSize;
-                    if (r.originalBlob && r.originalBlob.size) totalBytes += r.originalBlob.size;
-                    if (r.fixedBlob && r.fixedBlob.size) totalBytes += r.fixedBlob.size;
+                    const origBytes = r.originalSize || (r.originalBlob && r.originalBlob.size) || r.fileSize || 0;
+                    const fixedBytes = r.fixedSize || (r.fixedBlob && r.fixedBlob.size) || 0;
+                    totalBytes += origBytes + fixedBytes;
                 });
 
                 let formatted = "0 KB";
@@ -239,5 +273,4 @@ class InspectionDB {
     }
 }
 
-// Export singleton instance
 window.inspectionDB = new InspectionDB();

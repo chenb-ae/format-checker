@@ -15,7 +15,7 @@ from backend.app.services.docx_parser.style_extractor import (
 )
 
 class HeadingInspector:
-    """Inspects heading hierarchy, style assignments, typography formatting, and numbering sequence continuity."""
+    """check heading hierarchy, style assignment, typography, and numbering sequence"""
 
     UNNUMBERED_SECTION_PATTERN = re.compile(
         r"^(LỜI\s+CẢM\s+ƠN|LỜI\s+CẢM\s+TẠ|ACKNOWLEDGEMENTS?|"
@@ -73,7 +73,7 @@ class HeadingInspector:
 
     @classmethod
     def _inspect_heading_sequences(cls, structure: DocumentStructure, doc: Document) -> List[IssueItem]:
-        """Inspect sequential continuity and detect skipped or duplicate headings and chapters."""
+        """check skipped or duplicate chapter and subheading numbers"""
         issues: List[IssueItem] = []
 
         combined_headings: List[Dict[str, Any]] = []
@@ -98,7 +98,7 @@ class HeadingInspector:
         prev_chapter_kw: str = "Chương"
         is_chapter_roman: bool = False
 
-        # Section-scoped subheadings map: (section_index, parent_prefix) -> {sub_idx: paragraph_index}
+        # section-scoped subheadings: (section_index, parent_prefix) -> {sub_idx: paragraph_index}
         seen_subheadings: Dict[tuple, Dict[int, int]] = {}
         prev_subheading: Dict[tuple, Optional[int]] = {}
 
@@ -107,11 +107,11 @@ class HeadingInspector:
             p_idx = item["paragraph_index"]
             sec_idx = item.get("section_index", 1)
 
-            # Exclude standard unnumbered academic sections from sequence numbering checks
+            # skip unnumbered sections from numbering checks
             if cls.UNNUMBERED_SECTION_PATTERN.match(text_strip):
                 continue
 
-            # 1. Check Chapter / Level 1 headings
+            # chapter / level 1 headings
             m_ch = cls.CHAPTER_PATTERN.match(text_strip)
             if m_ch:
                 pure_suffix = text_strip[m_ch.end():].lstrip(" :.-–—").strip()
@@ -213,7 +213,7 @@ class HeadingInspector:
                         is_chapter_roman = is_roman
                 continue
 
-            # 2. Check Subheadings (e.g. 1.1, 1.2, 1.1.1, I.1) scoped by section
+            # section-scoped subheadings (1.1, 1.1.1, I.1)
             m_sec = cls.SUBHEADING_PATTERN.match(text_strip)
             if m_sec:
                 full_num = m_sec.group(1)
@@ -300,19 +300,27 @@ class HeadingInspector:
         return issues
 
     @classmethod
-    def inspect(cls, doc: Document, config: InspectionRuleConfig) -> List[IssueItem]:
+    def inspect(
+        cls,
+        doc: Document,
+        config: InspectionRuleConfig,
+        doc_struct: Optional[DocumentStructure] = None
+    ) -> List[IssueItem]:
         issues: List[IssueItem] = []
 
-        # 1. Extract document structure with 3-tier deterministic heuristics
-        body_font_size = config.body_text.font_size_pt
+        # extract document structure when not supplied by orchestrator
         max_levels = max((h.level + 1 for h in config.headings), default=len(config.headings))
-        structure = StructureExtractor.extract_structure(
-            doc,
-            body_font_size=body_font_size,
-            max_heading_levels=max_levels
-        )
+        if doc_struct is not None:
+            structure = doc_struct
+        else:
+            body_font_size = config.body_text.font_size_pt
+            structure = StructureExtractor.extract_structure(
+                doc,
+                body_font_size=body_font_size,
+                max_heading_levels=max_levels
+            )
 
-        # Global outline check: if > 50 paragraphs and 0 official Word Heading styles used
+        # flag missing outline when > 50 paragraphs have zero headings
         if structure.total_paragraphs_count > 50 and len(structure.all_headings) == 0:
             snippet = get_visible_text(doc.paragraphs[0])[:80] if doc.paragraphs else ""
             issues.append(IssueItem(
@@ -331,28 +339,54 @@ class HeadingInspector:
                 fixable=False
             ))
 
-        # 2. Check for headings formatted with Normal style instead of Word heading styles
+        # headings not using Word heading styles
         for item in structure.unassigned_headings:
-            issues.append(IssueItem(
-                category="HEADING",
-                severity="ERROR",
-                code="HEADING_STYLE_NOT_ASSIGNED",
-                message=(
-                    f"Đoạn văn '{item['text'][:60]}' khớp với mẫu tiêu đề Cấp {item['derived_level']} "
-                    f"nhưng đang sử dụng kiểu '{item['actual_style']}'. "
-                    f"Cần gán Word Style '{item['expected_style']}' để tạo Mục lục tự động."
-                ),
-                expected=f"Style '{item['expected_style']}'",
-                actual=f"Style '{item['actual_style']}'",
-                location=LocationInfo(
-                    paragraph_index=item["paragraph_index"],
-                    snippet=item["text"][:80]
-                ),
-                suggestion=f"Chọn đoạn văn này và gán Word Style '{item['expected_style']}'.",
-                fixable=True
-            ))
+            needs_confirm = bool(item.get("requires_confirmation", False))
+            conf = item.get("confidence") or ("LOW" if needs_confirm else "HIGH")
+            if needs_confirm:
+                issues.append(IssueItem(
+                    category="HEADING",
+                    severity="WARNING",
+                    code="HEADING_STYLE_NOT_ASSIGNED",
+                    message=(
+                        f"Đoạn văn '{item['text'][:60]}' có hình thức giống tiêu đề Cấp {item['derived_level']} "
+                        f"(suy đoán thị giác, không có số thứ tự) nhưng đang dùng '{item['actual_style']}'. "
+                        f"Cần kiểm tra thủ công trước khi gán '{item['expected_style']}'."
+                    ),
+                    expected=f"Style '{item['expected_style']}' (cần xác nhận)",
+                    actual=f"Style '{item['actual_style']}'",
+                    location=LocationInfo(
+                        paragraph_index=item["paragraph_index"],
+                        snippet=item["text"][:80]
+                    ),
+                    suggestion=f"Kiểm tra lại xem đây có phải đề mục hay chỉ là đoạn nhấn mạnh trước khi gán '{item['expected_style']}'.",
+                    fixable=False,
+                    confidence=conf,
+                    requires_confirmation=True
+                ))
+            else:
+                issues.append(IssueItem(
+                    category="HEADING",
+                    severity="ERROR",
+                    code="HEADING_STYLE_NOT_ASSIGNED",
+                    message=(
+                        f"Đoạn văn '{item['text'][:60]}' khớp với mẫu tiêu đề Cấp {item['derived_level']} "
+                        f"nhưng đang sử dụng kiểu '{item['actual_style']}'. "
+                        f"Cần gán Word Style '{item['expected_style']}' để tạo Mục lục tự động."
+                    ),
+                    expected=f"Style '{item['expected_style']}'",
+                    actual=f"Style '{item['actual_style']}'",
+                    location=LocationInfo(
+                        paragraph_index=item["paragraph_index"],
+                        snippet=item["text"][:80]
+                    ),
+                    suggestion=f"Chọn đoạn văn này và gán Word Style '{item['expected_style']}'.",
+                    fixable=True,
+                    confidence=conf,
+                    requires_confirmation=False
+                ))
 
-        # 3. Check adjacent heading issues from Tier 3 state machine
+        # adjacent heading issues from tier 3 state machine
         for adj in structure.adjacent_heading_issues:
             issue_type = adj.get("type")
             p_idx = adj["paragraph_index"]
@@ -419,10 +453,10 @@ class HeadingInspector:
                     fixable=False
                 ))
 
-        # 4. Check formatting on officially styled headings
+        # formatting checks on styled headings
         heading_rules_map: Dict[int, HeadingLevelRule] = {}
         for h in config.headings:
-            # Map rule level (0 for Chapter) to Word Heading style levels (1 for Heading 1)
+            # map rule level (0 = Chapter) to Word Heading level (1 = Heading 1)
             word_level = h.level + 1
             heading_rules_map[word_level] = h
 
@@ -435,7 +469,7 @@ class HeadingInspector:
             text_strip = node.text
             snippet = text_strip[:60]
 
-            # Check uppercase requirement (honoring Word <w:caps/> style property)
+            # uppercase (honoring <w:caps/>)
             if rule.uppercase:
                 if not is_effectively_all_caps(p, doc):
                     issues.append(IssueItem(
@@ -450,7 +484,7 @@ class HeadingInspector:
                         fixable=True
                     ))
 
-            # Check alignment requirement
+            # alignment
             actual_align = get_effective_alignment(p)
             expected_align = rule.alignment.upper()
             align_mismatch = (
@@ -471,7 +505,7 @@ class HeadingInspector:
                     fixable=True
                 ))
 
-            # Check bold / italic styling
+            # bold / italic
             if rule.bold and not get_effective_bold(p, doc):
                 issues.append(IssueItem(
                     category="HEADING",
@@ -497,7 +531,7 @@ class HeadingInspector:
                     fixable=True
                 ))
 
-            # Check font family and font size (if paragraph has text runs)
+            # font family and size
             reported_h_font = False
             reported_h_size = False
             for run in p.runs:
@@ -539,7 +573,7 @@ class HeadingInspector:
                 if reported_h_font and reported_h_size:
                     break
 
-        # 5. Check heading numbering sequence continuity and duplicates
+        # numbering sequence continuity and duplicates
         issues.extend(cls._inspect_heading_sequences(structure, doc))
 
         return issues

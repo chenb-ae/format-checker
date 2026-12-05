@@ -1,0 +1,137 @@
+import logging
+from io import BytesIO
+from pathlib import Path
+from typing import Optional
+from urllib.parse import quote
+
+from docx import Document
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
+
+from backend.app.api.upload_utils import (
+    parse_json_object_form,
+    read_validated_docx_upload,
+    resolve_preset_config_or_raise,
+)
+from backend.app.services.inspector_orchestrator import inspector_orchestrator
+from backend.app.services.auto_fixer.doc_auto_fixer import doc_auto_fixer
+from backend.app.services.annotator.doc_annotator import doc_annotator
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/export", tags=["Export"])
+
+DOCX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def _build_export_docx(
+    content: bytes,
+    active_config,
+    apply_styles: bool,
+    apply_margins: bool,
+    apply_annotations: bool,
+    hn_dict: Optional[dict],
+    check_format: bool,
+    check_citation: bool,
+) -> BytesIO:
+    """run combined styles, margins, and post-normalization comments in worker thread"""
+    doc = Document(BytesIO(content))
+
+    # apply styles and multilevel list without modifying body text
+    if apply_styles:
+        doc_auto_fixer.configure_document_styles(doc, active_config)
+        doc_auto_fixer.ensure_heading_multilevel_list(doc, hn_dict)
+
+    if apply_margins:
+        doc_auto_fixer.fix_margins(doc, active_config)
+
+    # inspect post-normalization document so fixed style/margin issues are not commented
+    if apply_annotations:
+        report, doc_struct = inspector_orchestrator.inspect_loaded_document_with_structure(
+            doc,
+            active_config,
+            check_format=check_format,
+            check_citation=check_citation,
+        )
+        exclude_cats = {"PAGE_MARGIN"} if apply_margins else None
+        doc_annotator.annotate_loaded_document(
+            doc,
+            report,
+            exclude_categories=exclude_cats,
+            doc_struct=doc_struct,
+        )
+
+    output_stream = BytesIO()
+    doc.save(output_stream)
+    output_stream.seek(0)
+    return output_stream
+
+
+@router.post("", summary="Xuất 1 file DOCX kết hợp nhiều tùy chọn (Styles & Multilevel List, Căn lề, Nhận xét lỗi)")
+async def export_combined_docx(
+    file: UploadFile = File(..., description="File báo cáo định dạng .docx"),
+    preset_id: str = Form("ctu_cict", description="ID của quy chuẩn áp dụng"),
+    custom_rules: Optional[str] = Form(None, description="JSON ghi đè thông số tùy biến"),
+    apply_styles: bool = Form(False, description="Chuẩn hóa bộ Styles & Multilevel List (không sửa nội dung chữ)"),
+    apply_margins: bool = Form(False, description="Tự động căn chỉnh lề trang các Section theo quy chuẩn"),
+    apply_annotations: bool = Form(False, description="Gắn nhận xét lỗi (Word Review Comments) và highlight"),
+    heading_numbering: Optional[str] = Form(None, description="JSON cấu hình đánh số đề mục (bổ trợ cho chuẩn hóa Styles)"),
+    check_format: bool = Form(True, description="Bật kiểm tra định dạng khi gắn nhận xét"),
+    check_citation: bool = Form(True, description="Bật đối soát trích dẫn khi gắn nhận xét"),
+):
+    """
+    combine styles + multilevel list, page margins, and word review comments in one DOCX
+
+    apply styles and margins first so post-normalization inspect skips already-fixed issues
+    """
+    if not (apply_styles or apply_margins or apply_annotations):
+        raise HTTPException(
+            status_code=400,
+            detail="Vui lòng chọn ít nhất một chức năng xuất file (Chuẩn hóa Styles, Căn lề trang, hoặc Gắn nhận xét lỗi)."
+        )
+
+    content, filename = await read_validated_docx_upload(file)
+    hn_dict = parse_json_object_form(heading_numbering, "heading_numbering")
+    active_config = resolve_preset_config_or_raise(preset_id, custom_rules)
+
+    try:
+        output_stream = await run_in_threadpool(
+            _build_export_docx,
+            content,
+            active_config,
+            apply_styles,
+            apply_margins,
+            apply_annotations,
+            hn_dict,
+            check_format,
+            check_citation,
+        )
+
+        orig_stem = Path(filename).stem
+        parts = []
+        if apply_styles:
+            parts.append("styles")
+        if apply_margins:
+            parts.append("can_le")
+        if apply_annotations:
+            parts.append("nhan_xet")
+        suffix = "_".join(parts) if parts else "xuat_file"
+        download_filename = f"{orig_stem}_{suffix}.docx"
+        encoded_filename = quote(download_filename)
+
+        return StreamingResponse(
+            output_stream,
+            media_type=DOCX_MIME_TYPE,
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}",
+                "Access-Control-Expose-Headers": "Content-Disposition",
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Failed to export combined DOCX document")
+        raise HTTPException(
+            status_code=500,
+            detail="Đã xảy ra lỗi khi xuất tài liệu."
+        )

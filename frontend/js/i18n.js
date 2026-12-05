@@ -1,11 +1,8 @@
-/**
- * Internationalization (i18n) module:
- * Supports Vietnamese (vi) and English (en) with live UI language switching.
- */
+// i18n dictionary and live UI switcher for vi and en
 
 const translations = {
     vi: {
-        // App brand & navigation
+        // app brand & navigation
         appTitle: "Kiểm tra Định dạng Tài liệu",
         appSubtitle: "Trường Đại học Cần Thơ • Chuẩn hóa Báo cáo & Khóa luận",
         navHome: "Trang chủ",
@@ -13,14 +10,14 @@ const translations = {
         navSettings: "Cài đặt",
         pageTitle: "Kiểm tra Định dạng Tài liệu - Đại học Cần Thơ",
 
-        // Preset unified selector
+        // preset unified selector
         btnPreset: "Quy chuẩn",
         presetModalTitle: "Chọn Bộ Quy Chuẩn Định Dạng",
         presetSystemSection: "Quy chuẩn mặc định các Khoa / Trường",
         presetCustomSection: "Quy chuẩn tùy chỉnh của bạn",
         btnCreateCustomPreset: "+ Tạo quy chuẩn tùy chỉnh mới",
 
-        // Settings modal
+        // settings modal
         settingsModalTitle: "Cài đặt Giao diện & Ngôn ngữ",
         settingThemeTitle: "Chế độ giao diện",
         themeSystem: "Hệ thống",
@@ -30,9 +27,9 @@ const translations = {
         langVi: "Tiếng Việt",
         langEn: "English",
 
-        // Welcome screen
+        // welcome screen
         dropzoneTitle: "Nhấp để chọn hoặc kéo thả file",
-        dropzoneHint: "Hỗ trợ file Microsoft Word (.docx) dung lượng dưới 30MB",
+        dropzoneHint: "Hỗ trợ file Microsoft Word (.docx) dung lượng dưới 20MB",
         featStyleTitle: "Cây phân cấp Styles",
         featStyleDesc: "Kiểm tra Normal vs Heading 1-3",
         featMarginTitle: "Căn lề đóng gáy",
@@ -42,7 +39,7 @@ const translations = {
         featAutofixTitle: "Tự động chuẩn hóa",
         featAutofixDesc: "Tự động sửa định dạng và tải về file mới",
 
-        // Results screen header
+        // results screen header
         presetLabel: "Quy chuẩn",
         errorsLabel: "lỗi",
         warningsLabel: "cảnh báo",
@@ -53,6 +50,32 @@ const translations = {
         btnAutoFixStylesOnlyTitle: "Chỉ cấu hình Styles và Danh mục đa cấp (Multilevel list) vào file, giữ nguyên 100% nội dung văn bản",
         btnDownloadFixed: "Tải file đã sửa",
         btnDownloadAnnotated: "Tải bản nhận xét lỗi",
+        btnOpenExportModal: "Xuất file DOCX...",
+        exportModalTitle: "Tùy chọn xuất file DOCX",
+        exportModalSubtitle: "Chọn một hoặc gộp nhiều chức năng dưới đây để xử lý và tải về 1 file duy nhất.",
+        expStylesTitle: "Chuẩn hóa bộ Styles & Danh mục đa cấp (Multilevel List)",
+        expStylesDesc: "Cài sẵn bộ Style chuẩn (Normal, Heading 1–5, Caption, List, Table Text) và danh mục đa cấp vào file, giữ nguyên nội dung chữ gốc.",
+        expHnTitle: "Cấu hình Đánh số đề mục (bổ trợ cho Chuẩn hóa Styles)",
+        expHnExplain: "Quy định cách Word tự động đánh số (Multilevel List) khi bạn gán Heading 1–5. Nhờ đó các mục Chương / 1.1 / 1.1.1 sẽ tự tăng số và tạo Mục lục tự động chuẩn xác.",
+        expHnPreserveLabel: "Giữ nguyên kiểu đánh số hiện có trong file (khuyên dùng nếu file đã có Multilevel List)",
+        expHnAutoLabel: "Thiết lập mẫu đánh số tự động mới (Chương 1. / 1.1 / 1.1.1...)",
+        expHnPrefixLabel: "Tiền tố Cấp 1 (Heading 1):",
+        expHnPrefixHint: "VD: Chương, Chapter, Phần...",
+        expHnEmptyPill: "(Trống)",
+        expHnStyleLabel: "Kiểu số Cấp 1:",
+        expHnStyleArabic: "1, 2, 3... (Ả Rập)",
+        expHnStyleRoman: "I, II, III... (La Mã)",
+        expHnStyleAlpha: "A, B, C... (Chữ cái)",
+        expHnSepLabel: "Dấu phân cách:",
+        expHnSepDot: "Dấu chấm ( . )",
+        expHnSepColon: "Dấu hai chấm ( : )",
+        expHnSepSpace: "Khoảng trắng",
+        expMarginsTitle: "Tự động căn chỉnh lề trang",
+        expMarginsDesc: "Tự động đặt lại kích thước lề Trên / Dưới / Trái / Phải cho tất cả các phần (Section) đúng theo quy chuẩn. Không chỉnh sửa nội dung văn bản.",
+        expAnnotTitle: "Gắn nhận xét lỗi vào file (Word Comments)",
+        expAnnotDesc: "Đánh dấu màu nhẹ và chèn nhận xét (Review Comments) tại từng vị trí lỗi còn lại để bạn tự kiểm tra và sửa trong Word.",
+        expValidationMsg: "Vui lòng chọn ít nhất 1 chức năng để xuất file.",
+        btnConfirmExport: "Tạo & Tải file DOCX",
         btnDownloadHistoryOriginal: "Tải file gốc",
         btnChangeFile: "Đổi file",
         stagingTitle: "Tài liệu đã sẵn sàng kiểm tra",
@@ -71,17 +94,17 @@ const translations = {
         btnStartInspection: "Bắt đầu quét kiểm tra",
         btnChangeStagedFile: "Chọn file khác",
 
-        // Mobile tabs
+        // mobile tabs
         mobileTabPreview: "Xem trước văn bản",
         mobileTabIssues: "Danh sách vấn đề",
 
-        // Document preview panel
+        // document preview panel
         previewHeaderTitle: "Xem trước văn bản (Trang A4)",
         previewHeaderHint: "Bấm vào bất kỳ lỗi nào bên phải để cuộn tới vị trí trên văn bản",
         outlineTitle: "Mục lục",
         noOutline: "Không có đề mục Heading nào.",
 
-        // Issues panel
+        // issues panel
         issuesHeaderTitle: "Chi tiết vấn đề phát hiện",
         issuesSuffix: "vấn đề",
         filterAll: "Tất cả",
@@ -105,7 +128,7 @@ const translations = {
         selectedBadge: "Đã chọn",
         alertSelectAtLeastOne: "Vui lòng chọn ít nhất 1 mục cần sửa trước khi bấm Tự động sửa.",
 
-        // History modal & page
+        // history modal & page
         historyTitle: "Lịch sử kiểm tra",
         historySubtitle: "Danh sách các tài liệu đã được kiểm tra trên thiết bị này",
         historyDesc: "Dữ liệu được lưu an toàn trong trình duyệt của bạn.",
@@ -113,6 +136,7 @@ const translations = {
         historyEmptyHint: "Các lần kiểm tra sẽ tự động lưu trong trình duyệt.",
         historyLoading: "Đang tải lịch sử...",
         historyStorageUsage: "Dung lượng lưu trữ:",
+        historyStorageLabel: "Dung lượng đã chiếm:",
         btnClearAllHistory: "Xóa tất cả lịch sử",
         confirmClearAllHistory: "Bạn có chắc chắn muốn xóa toàn bộ lịch sử kiểm tra trong trình duyệt không?",
         btnReview: "Xem lại",
@@ -120,7 +144,7 @@ const translations = {
         btnClose: "Đóng",
         confirmDeleteHistory: "Xóa lịch sử bài kiểm tra",
 
-        // Custom preset modal
+        // custom preset modal
         customPresetTitle: "Tạo Bộ Quy Chuẩn Tùy Chỉnh",
         cpNameLabel: "Tên quy chuẩn:",
         cpNamePlaceholder: "Ví dụ: Quy chuẩn Luận văn Thầy Nam 2026",
@@ -150,7 +174,7 @@ const translations = {
         btnSavePreset: "Lưu Quy chuẩn",
         alertPresetSaved: "Đã lưu thành công bộ quy chuẩn vào trình duyệt!",
 
-        // Heading numbering modal
+        // heading numbering modal
         btnHeadingNumbering: "Đánh số đề mục",
         headingNumberingModalTitle: "Tùy chọn Đánh số Tiêu đề",
         hnModePreserve: "Giữ nguyên câu chữ gốc (Không tự thêm số/chữ)",
@@ -163,22 +187,41 @@ const translations = {
         hnBtnCancel: "Hủy",
         alertHnSaved: "Đã lưu tùy chọn đánh số tiêu đề!",
 
-        // Loading messages
+        // loading messages
         loadingAnalyzing: "Đang tải file và phân tích cấu trúc tài liệu...",
         loadingAutoFix: "Đang tự động chuẩn hóa định dạng văn bản...",
         loadingAutoFixStylesOnly: "Đang chuẩn hóa bộ Styles & Danh mục đa cấp trong file...",
         loadingProcessing: "Đang xử lý tài liệu...",
 
-        // Alerts
+        // alerts
         alertDocxOnly: "Hệ thống chỉ hỗ trợ phân tích định dạng Microsoft Word (.docx).",
-        alertFileSizeLimit: "Dung lượng file vượt quá giới hạn 30MB. Vui lòng nén hoặc giảm dung lượng ảnh trong tài liệu trước khi tải lên!",
+        alertFileSizeLimit: "Dung lượng file vượt quá giới hạn 20MB. Vui lòng nén hoặc giảm dung lượng ảnh trong tài liệu trước khi tải lên!",
         alertInspectError: "Lỗi khi kiểm tra tài liệu: ",
         alertAutoFixError: "Lỗi khi tự động sửa: ",
         alertAutoFixSuccess: "Đã tự động sửa định dạng thành công!",
-        alertAutoFixStylesSuccess: "Đã chuẩn hóa Styles và Danh mục đa cấp thành công mà không thay đổi nội dung văn bản!"
+        alertAutoFixStylesSuccess: "Đã chuẩn hóa Styles và Danh mục đa cấp thành công mà không thay đổi nội dung văn bản!",
+
+        // citation verification & dry-run
+        btnVerifyCitations: "Xác thực nguồn trích dẫn (Crossref / OpenAlex)",
+        verifyCitationsHint: "Đối chiếu danh mục tài liệu tham khảo với cơ sở dữ liệu học thuật Crossref & OpenAlex.",
+        verifyCitationsLoading: "Đang đối chiếu nguồn trích dẫn...",
+        verifyStatusVerified: "Xác thực",
+        verifyStatusSuspicious: "Nghi ngờ",
+        verifyStatusNotFound: "Không tìm thấy",
+        verifyStatusLocal: "Nội bộ / Pháp quy",
+        verifyCitationsEmpty: "Không tìm thấy mục tài liệu tham khảo nào trong văn bản.",
+        verifyCitationsError: "Không thể xác thực nguồn trích dẫn: ",
+        verifySummaryLabel: "Kết quả xác thực nguồn",
+        verifyOpenDoi: "Mở DOI",
+        issueNeedsReviewBadge: "Suy đoán • Cần kiểm tra",
+        expDryRunTitle: "Tóm tắt kế hoạch xuất file (Dry-Run)",
+        expDryRunStyles: "Chuẩn hóa Styles & Multilevel List (không sửa nội dung chữ)",
+        expDryRunMargins: "Căn chỉnh lề trang theo quy chuẩn",
+        expDryRunComments: "Gắn Word Review Comments lên các lỗi còn lại",
+        expDryRunTier2Note: "Lưu ý: các đề mục suy đoán thị giác (chưa đánh số) được giữ nguyên để tránh nhận nhầm."
     },
     en: {
-        // App brand & navigation
+        // app brand & navigation
         appTitle: "Academic Document Inspector",
         appSubtitle: "Can Tho University • Thesis & Report Verification",
         navHome: "Home",
@@ -186,14 +229,14 @@ const translations = {
         navSettings: "Settings",
         pageTitle: "Academic Document Inspector - Can Tho University",
 
-        // Preset unified selector
+        // preset unified selector
         btnPreset: "Preset",
         presetModalTitle: "Select Formatting Preset",
         presetSystemSection: "Default Faculty Presets",
         presetCustomSection: "Your Custom Presets",
         btnCreateCustomPreset: "+ Create Custom Preset",
 
-        // Settings modal
+        // settings modal
         settingsModalTitle: "Interface & Language Settings",
         settingThemeTitle: "Theme Mode",
         themeSystem: "System",
@@ -203,9 +246,9 @@ const translations = {
         langVi: "Tiếng Việt",
         langEn: "English",
 
-        // Welcome screen
+        // welcome screen
         dropzoneTitle: "Click to select or drag & drop",
-        dropzoneHint: "Supports Microsoft Word (.docx) files up to 30MB",
+        dropzoneHint: "Supports Microsoft Word (.docx) files up to 20MB",
         featStyleTitle: "Style Hierarchy",
         featStyleDesc: "Inspect Normal vs Heading 1-3",
         featMarginTitle: "Margins & Gutter",
@@ -215,7 +258,7 @@ const translations = {
         featAutofixTitle: "Auto-Standardize",
         featAutofixDesc: "Auto-correct formatting and download clean DOCX",
 
-        // Results screen header
+        // results screen header
         presetLabel: "Preset",
         errorsLabel: "errors",
         warningsLabel: "warnings",
@@ -226,6 +269,32 @@ const translations = {
         btnAutoFixStylesOnlyTitle: "Only configure Styles and Multilevel lists in the file, keeping 100% of document content unchanged",
         btnDownloadFixed: "Download Fixed File",
         btnDownloadAnnotated: "Download Annotated Report",
+        btnOpenExportModal: "Export DOCX...",
+        exportModalTitle: "Export DOCX Options",
+        exportModalSubtitle: "Combine one or more safe options below and download a single DOCX file.",
+        expStylesTitle: "Normalize Styles & Multilevel List",
+        expStylesDesc: "Configure standard Word Styles (Normal, Heading 1–5, Caption, List, Table Text) and Multilevel List without altering body text.",
+        expHnTitle: "Heading Numbering (part of Normalize Styles)",
+        expHnExplain: "Defines how Word auto-numbers Heading 1–5 in the Multilevel List so chapters and subsections number automatically for Table of Contents.",
+        expHnPreserveLabel: "Preserve existing numbering in the file (recommended if Multilevel List is already set)",
+        expHnAutoLabel: "Configure a new auto-numbering pattern (Chapter 1. / 1.1 / 1.1.1...)",
+        expHnPrefixLabel: "Level 1 Prefix (Heading 1):",
+        expHnPrefixHint: "e.g. Chapter, Part, Section...",
+        expHnEmptyPill: "(None)",
+        expHnStyleLabel: "Level 1 Number Style:",
+        expHnStyleArabic: "1, 2, 3... (Arabic)",
+        expHnStyleRoman: "I, II, III... (Roman)",
+        expHnStyleAlpha: "A, B, C... (Letters)",
+        expHnSepLabel: "Separator:",
+        expHnSepDot: "Period ( . )",
+        expHnSepColon: "Colon ( : )",
+        expHnSepSpace: "Space",
+        expMarginsTitle: "Auto-Fix Page Margins",
+        expMarginsDesc: "Automatically set Top / Bottom / Left / Right margins across all sections according to the active preset without changing text.",
+        expAnnotTitle: "Attach Review Comments (Word Comments)",
+        expAnnotDesc: "Highlight remaining issues and insert native Word Review Comments for easy manual review in Microsoft Word.",
+        expValidationMsg: "Please select at least 1 option to export.",
+        btnConfirmExport: "Build & Download DOCX",
         btnDownloadHistoryOriginal: "Download Original",
         btnChangeFile: "Change File",
         stagingTitle: "Document Ready for Inspection",
@@ -244,17 +313,17 @@ const translations = {
         btnStartInspection: "Start Inspection",
         btnChangeStagedFile: "Change File",
 
-        // Mobile tabs
+        // mobile tabs
         mobileTabPreview: "Document Preview",
         mobileTabIssues: "Issues List",
 
-        // Document preview panel
+        // document preview panel
         previewHeaderTitle: "Document Preview (A4 Canvas)",
         previewHeaderHint: "Click any issue card on the right to jump directly to its position",
         outlineTitle: "Outline",
         noOutline: "No headings found in document.",
 
-        // Issues panel
+        // issues panel
         issuesHeaderTitle: "Detected Formatting Issues",
         issuesSuffix: "issues",
         filterAll: "All",
@@ -278,7 +347,7 @@ const translations = {
         selectedBadge: "Selected",
         alertSelectAtLeastOne: "Please select at least 1 issue to fix before running AutoFix.",
 
-        // History modal & page
+        // history modal & page
         historyTitle: "Inspection History",
         historySubtitle: "Documents inspected and formatted on this device",
         historyDesc: "All records are securely stored locally in your browser.",
@@ -286,6 +355,7 @@ const translations = {
         historyEmptyHint: "Completed inspections will automatically appear here.",
         historyLoading: "Loading history...",
         historyStorageUsage: "Storage used:",
+        historyStorageLabel: "Storage used:",
         btnClearAllHistory: "Clear All History",
         confirmClearAllHistory: "Are you sure you want to clear all inspection history in this browser?",
         btnReview: "Review",
@@ -293,7 +363,7 @@ const translations = {
         btnClose: "Close",
         confirmDeleteHistory: "Delete inspection record for",
 
-        // Custom preset modal
+        // custom preset modal
         customPresetTitle: "Create Custom Formatting Preset",
         cpNameLabel: "Preset Name:",
         cpNamePlaceholder: "e.g. Master Thesis Guidelines 2026",
@@ -323,7 +393,7 @@ const translations = {
         btnSavePreset: "Save Preset",
         alertPresetSaved: "Successfully saved custom preset to browser storage!",
 
-        // Heading numbering modal
+        // heading numbering modal
         btnHeadingNumbering: "Heading Numbering",
         headingNumberingModalTitle: "Heading Numbering Options",
         hnModePreserve: "Preserve original text (Do not add numbers)",
@@ -336,19 +406,38 @@ const translations = {
         hnBtnCancel: "Cancel",
         alertHnSaved: "Heading numbering options applied!",
 
-        // Loading messages
+        // loading messages
         loadingAnalyzing: "Uploading and analyzing document structure...",
         loadingAutoFix: "Automatically fixing document formatting...",
         loadingAutoFixStylesOnly: "Normalizing document Styles & Multilevel lists...",
         loadingProcessing: "Processing document...",
 
-        // Alerts
+        // alerts
         alertDocxOnly: "Only Microsoft Word (.docx) files are supported.",
-        alertFileSizeLimit: "File size exceeds 30MB limit. Please compress images before uploading.",
+        alertFileSizeLimit: "File size exceeds 20MB limit. Please compress images before uploading.",
         alertInspectError: "Document inspection error: ",
         alertAutoFixError: "AutoFix error: ",
         alertAutoFixSuccess: "Document formatting fixed successfully!",
-        alertAutoFixStylesSuccess: "Successfully normalized Styles and Multilevel lists without touching document content!"
+        alertAutoFixStylesSuccess: "Successfully normalized Styles and Multilevel lists without touching document content!",
+
+        // citation verification & dry-run
+        btnVerifyCitations: "Verify Citation Sources (Crossref / OpenAlex)",
+        verifyCitationsHint: "Cross-check bibliography entries against Crossref & OpenAlex academic databases.",
+        verifyCitationsLoading: "Verifying citation sources...",
+        verifyStatusVerified: "Verified",
+        verifyStatusSuspicious: "Suspicious",
+        verifyStatusNotFound: "Not Found",
+        verifyStatusLocal: "Local / Legal",
+        verifyCitationsEmpty: "No bibliography entries found in this document.",
+        verifyCitationsError: "Citation verification failed: ",
+        verifySummaryLabel: "Source Verification Summary",
+        verifyOpenDoi: "Open DOI",
+        issueNeedsReviewBadge: "Inferred • Needs Review",
+        expDryRunTitle: "Export Plan Summary (Dry-Run)",
+        expDryRunStyles: "Normalize Styles & Multilevel List (body text untouched)",
+        expDryRunMargins: "Normalize page margins across all sections",
+        expDryRunComments: "Attach Word Review Comments on remaining issues",
+        expDryRunTier2Note: "Note: unnumbered visually-inferred headings are left untouched to avoid false promotion."
     }
 };
 
@@ -357,9 +446,7 @@ class I18nManager {
         this.currentLang = "vi";
     }
 
-    /**
-     * Initialize language from localStorage (ui_settings) or fallback to 'vi'.
-     */
+    // init language from localStorage or fall back to 'vi'
     init() {
         try {
             const raw = localStorage.getItem("ui_settings");
@@ -375,20 +462,10 @@ class I18nManager {
         this.applyTranslations();
     }
 
-    /**
-     * Get current active language code.
-     * @returns {string} 'vi' | 'en'
-     */
     getLanguage() {
         return this.currentLang;
     }
 
-    /**
-     * Translate key into current language.
-     * @param {string} key
-     * @param {string} [fallback]
-     * @returns {string}
-     */
     t(key, fallback = "") {
         const langData = translations[this.currentLang] || translations.vi;
         if (langData && langData[key] !== undefined) {
@@ -401,15 +478,10 @@ class I18nManager {
         return fallback || key;
     }
 
-    /**
-     * Switch language and update DOM.
-     * @param {string} lang 'vi' | 'en'
-     */
     setLanguage(lang) {
         if (lang !== "vi" && lang !== "en") return;
         this.currentLang = lang;
 
-        // Persist to ui_settings
         if (window.presetStore) {
             window.presetStore.saveUISettings({ lang });
         } else {
@@ -423,30 +495,23 @@ class I18nManager {
 
         this.applyTranslations();
 
-        // Dispatch event for dynamic re-rendering
+        // notify listeners to re-render dynamic views
         window.dispatchEvent(new CustomEvent("languageChanged", { detail: { lang } }));
     }
 
-    /**
-     * Toggle between 'vi' and 'en'.
-     */
     toggleLanguage() {
         const nextLang = this.currentLang === "vi" ? "en" : "vi";
         this.setLanguage(nextLang);
     }
 
-    /**
-     * Apply translations to all DOM elements with data-i18n attributes.
-     */
+    // apply translations to elements with data-i18n attributes
     applyTranslations() {
         document.documentElement.lang = this.currentLang;
 
-        // Update document title
         document.title = this.currentLang === "vi"
             ? "Kiểm tra Định dạng Tài liệu - Đại học Cần Thơ"
             : "Academic Document Inspector - Can Tho University";
 
-        // Translate textContent
         document.querySelectorAll("[data-i18n]").forEach((el) => {
             const key = el.getAttribute("data-i18n");
             const translated = this.t(key);
@@ -455,7 +520,6 @@ class I18nManager {
             }
         });
 
-        // Translate placeholder
         document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
             const key = el.getAttribute("data-i18n-placeholder");
             const translated = this.t(key);
@@ -464,7 +528,6 @@ class I18nManager {
             }
         });
 
-        // Translate title
         document.querySelectorAll("[data-i18n-title]").forEach((el) => {
             const key = el.getAttribute("data-i18n-title");
             const translated = this.t(key);

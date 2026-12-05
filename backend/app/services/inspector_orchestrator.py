@@ -1,7 +1,7 @@
 import datetime
 import re
 from pathlib import Path
-from typing import Union, BinaryIO
+from typing import Union, BinaryIO, Tuple
 from docx import Document
 
 from backend.app.schemas.rule_schema import InspectionRuleConfig
@@ -12,7 +12,7 @@ from backend.app.models.report_models import (
     OutlineItem,
     DocumentPreviewElement
 )
-from backend.app.services.docx_parser.structure_extractor import StructureExtractor, HeadingNode
+from backend.app.services.docx_parser.structure_extractor import StructureExtractor, HeadingNode, DocumentStructure
 from backend.app.services.docx_parser.style_extractor import get_effective_alignment, get_visible_text
 from backend.app.services.format_inspector.margin_inspector import MarginInspector
 from backend.app.services.format_inspector.typography_inspector import TypographyInspector
@@ -21,11 +21,10 @@ from backend.app.services.format_inspector.caption_inspector import CaptionInspe
 from backend.app.services.citation_checker.citation_inspector import CitationInspector
 
 class InspectorOrchestrator:
-    """Orchestrates document structure extraction and all rule-based inspections."""
+    """run structure extraction and enabled format/citation inspectors"""
 
     @classmethod
     def _convert_node(cls, node: HeadingNode) -> OutlineItem:
-        """Recursively map internal HeadingNode to API-facing OutlineItem."""
         return OutlineItem(
             level=node.level,
             style_name=node.style_name,
@@ -37,17 +36,15 @@ class InspectorOrchestrator:
         )
 
     @classmethod
-    def inspect_document(
+    def inspect_loaded_document_with_structure(
         cls,
-        doc_source: Union[str, Path, BinaryIO],
+        doc: Document,
         config: InspectionRuleConfig,
         check_format: bool = True,
         check_citation: bool = True
-    ) -> InspectionReport:
-        """Run requested inspection modules on the document and aggregate findings into a structured report."""
-        doc = Document(doc_source)
-
-        # 1. Extract document structure and outline tree
+    ) -> Tuple[InspectionReport, DocumentStructure]:
+        """inspect an already-loaded Document once and return both report and extracted structure"""
+        # extract structure and outline tree once per request
         max_levels = max((h.level + 1 for h in config.headings), default=len(config.headings))
         doc_struct = StructureExtractor.extract_structure(
             doc,
@@ -64,23 +61,23 @@ class InspectorOrchestrator:
 
         all_issues = []
 
-        # 2. Run selected individual inspector modules
+        # run enabled inspectors using shared structure
         if check_format:
             all_issues.extend(MarginInspector.inspect(doc, config))
-            all_issues.extend(TypographyInspector.inspect(doc, config))
-            all_issues.extend(HeadingInspector.inspect(doc, config))
-            all_issues.extend(CaptionInspector.inspect(doc, config))
+            all_issues.extend(TypographyInspector.inspect(doc, config, doc_struct=doc_struct))
+            all_issues.extend(HeadingInspector.inspect(doc, config, doc_struct=doc_struct))
+            all_issues.extend(CaptionInspector.inspect(doc, config, doc_struct=doc_struct))
 
         if check_citation:
-            all_issues.extend(CitationInspector.inspect(doc, config))
+            all_issues.extend(CitationInspector.inspect(doc, config, doc_struct=doc_struct))
 
-        # Assign unique deterministic IDs to all issues for selective fixing
+        # assign deterministic IDs for selective fix matching
         for i, issue in enumerate(all_issues, start=1):
             if not issue.id:
                 p_idx = issue.location.paragraph_index if issue.location and issue.location.paragraph_index else 0
                 issue.id = f"iss_{issue.category.lower()}_{i}_{p_idx}"
 
-        # 3. Aggregate issue summaries by category
+        # summarize issues by category
         categories = ["PAGE_MARGIN", "TYPOGRAPHY", "HEADING", "CAPTION", "CITATION"]
         summary: dict = {
             cat: CategorySummary(category=cat, errors=0, warnings=0, status="PASSED")
@@ -107,7 +104,7 @@ class InspectorOrchestrator:
 
         passed = (total_errors == 0)
 
-        # 4. Extract rich preview elements for realistic document canvas rendering
+        # build preview elements for A4 canvas
         preview_elements = []
         body_elements = list(doc._body._element)
         p_idx = 0
@@ -178,7 +175,7 @@ class InspectorOrchestrator:
                         section_index=current_sec
                     ))
 
-        return InspectionReport(
+        report = InspectionReport(
             preset_id=config.id,
             preset_name=config.name,
             checked_at=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -189,6 +186,39 @@ class InspectorOrchestrator:
             issues=all_issues,
             summary_by_category=summary,
             preview_elements=preview_elements,
+            check_format=check_format,
+            check_citation=check_citation
+        )
+        return report, doc_struct
+
+    @classmethod
+    def inspect_loaded_document(
+        cls,
+        doc: Document,
+        config: InspectionRuleConfig,
+        check_format: bool = True,
+        check_citation: bool = True
+    ) -> InspectionReport:
+        report, _ = cls.inspect_loaded_document_with_structure(
+            doc,
+            config,
+            check_format=check_format,
+            check_citation=check_citation
+        )
+        return report
+
+    @classmethod
+    def inspect_document(
+        cls,
+        doc_source: Union[str, Path, BinaryIO],
+        config: InspectionRuleConfig,
+        check_format: bool = True,
+        check_citation: bool = True
+    ) -> InspectionReport:
+        doc = Document(doc_source)
+        return cls.inspect_loaded_document(
+            doc,
+            config,
             check_format=check_format,
             check_citation=check_citation
         )

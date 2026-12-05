@@ -1,5 +1,5 @@
 from io import BytesIO
-from typing import BinaryIO, Union, List, Dict, Tuple
+from typing import BinaryIO, Union, List, Dict, Tuple, Optional, Set
 from pathlib import Path
 
 from docx import Document
@@ -7,7 +7,7 @@ from docx.shared import Pt
 from docx.enum.text import WD_COLOR_INDEX
 
 from backend.app.models.report_models import InspectionReport, IssueItem
-from backend.app.services.docx_parser.structure_extractor import StructureExtractor
+from backend.app.services.docx_parser.structure_extractor import StructureExtractor, DocumentStructure
 
 
 CATEGORY_VN = {
@@ -20,19 +20,11 @@ CATEGORY_VN = {
 
 
 class DocAnnotator:
-    """
-    Annotates an unedited original document with native Word Review Comments (word/comments.xml)
-    and soft run highlights at the exact locations of detected errors and warnings, without
-    mutating original document text or shifting paragraph indices.
-    """
+    """attach Word comments and run highlights without editing original text or paragraph indices"""
 
     @staticmethod
     def _ensure_anchor_runs(p) -> list:
-        """
-        Return direct <w:r> child Run wrappers suitable for python-docx native comment anchoring.
-        Never mutates existing text; inserts a minimal marker run only if the paragraph has zero
-        direct <w:r> children.
-        """
+        """return direct <w:r> runs for comment anchoring; add a fallback marker only if empty"""
         direct_text_runs = [r for r in p.runs if r._r.getparent() is p._p and r.text]
         if direct_text_runs:
             return direct_text_runs
@@ -61,7 +53,6 @@ class DocAnnotator:
 
     @staticmethod
     def _find_first_table_paragraph(table):
-        """Find the first paragraph inside a table (preferring non-empty text) to anchor table comments."""
         fallback_p = None
         for row in table.rows:
             for cell in row.cells:
@@ -73,23 +64,31 @@ class DocAnnotator:
         return fallback_p
 
     @classmethod
-    def annotate_document(
+    def annotate_loaded_document(
         cls,
-        doc_source: Union[str, Path, BinaryIO],
-        report: InspectionReport
-    ) -> BytesIO:
-        doc = Document(doc_source)
+        doc: Document,
+        report: InspectionReport,
+        exclude_categories: Optional[Set[str]] = None,
+        doc_struct: Optional[DocumentStructure] = None,
+    ) -> Document:
         issues = report.issues or []
+        if exclude_categories:
+            issues = [iss for iss in issues if iss.category not in exclude_categories]
 
         if not issues or not doc.paragraphs:
-            output_stream = BytesIO()
-            doc.save(output_stream)
-            output_stream.seek(0)
-            return output_stream
+            return doc
 
-        para_sec_map, _ = StructureExtractor.detect_sections_and_cover(doc)
+        if not hasattr(doc, "add_comment"):
+            raise RuntimeError(
+                "Tính năng gắn nhận xét Word (Comments) yêu cầu python-docx>=1.2.0."
+            )
 
-        # Map section_index -> first non-empty paragraph index in that section (1-based)
+        if doc_struct is not None:
+            para_sec_map = doc_struct.paragraph_section_map
+        else:
+            para_sec_map, _ = StructureExtractor.detect_sections_and_cover(doc)
+
+        # map section_index -> first non-empty paragraph index (1-based)
         section_anchor_p: Dict[int, int] = {}
         first_non_empty_idx: int = 1
         last_non_empty_idx: int = 1
@@ -104,7 +103,7 @@ class DocAnnotator:
                 if sec_idx not in section_anchor_p:
                     section_anchor_p[sec_idx] = idx
 
-        # Collect anchor_key (paragraph xml element id -> (paragraph_obj, [IssueItem]))
+        # group issues by paragraph xml id
         anchored_groups: Dict[int, Tuple[object, List[IssueItem]]] = {}
 
         def add_anchor_issue(target_p, iss: IssueItem):
@@ -129,11 +128,11 @@ class DocAnnotator:
                 anchor_idx = section_anchor_p.get(loc.section_index, first_non_empty_idx)
                 add_anchor_issue(doc.paragraphs[anchor_idx - 1], iss)
             else:
-                # Global/document-wide warnings (e.g. BIBLIOGRAPHY_SECTION_MISSING)
+                # anchor document-wide warnings (e.g. missing bibliography)
                 anchor_idx = last_non_empty_idx if iss.code == "BIBLIOGRAPHY_SECTION_MISSING" else first_non_empty_idx
                 add_anchor_issue(doc.paragraphs[anchor_idx - 1], iss)
 
-        # Highlight target runs and attach native Microsoft Word comments
+        # highlight runs and attach comments
         for _, (target_p, p_issues) in anchored_groups.items():
             has_error = any(iss.severity == "ERROR" for iss in p_issues)
             highlight_val = WD_COLOR_INDEX.PINK if has_error else WD_COLOR_INDEX.YELLOW
@@ -151,6 +150,17 @@ class DocAnnotator:
                 initials="CTU",
             )
 
+        return doc
+
+    @classmethod
+    def annotate_document(
+        cls,
+        doc_source: Union[str, Path, BinaryIO],
+        report: InspectionReport,
+        exclude_categories: Optional[Set[str]] = None,
+    ) -> BytesIO:
+        doc = Document(doc_source)
+        cls.annotate_loaded_document(doc, report, exclude_categories=exclude_categories)
         output_stream = BytesIO()
         doc.save(output_stream)
         output_stream.seek(0)

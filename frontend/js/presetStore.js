@@ -1,7 +1,4 @@
-/**
- * LocalStorage manager for persisting user-defined custom presets,
- * active preset choices, and UI preferences across browser sessions.
- */
+// localStorage manager for custom presets, active preset, and UI settings
 
 const STORAGE_KEYS = {
     CUSTOM_PRESETS: "custom_presets",
@@ -10,10 +7,6 @@ const STORAGE_KEYS = {
 };
 
 class PresetStore {
-    /**
-     * Get all custom presets saved by the user.
-     * @returns {Array<Object>}
-     */
     getCustomPresets() {
         try {
             const raw = localStorage.getItem(STORAGE_KEYS.CUSTOM_PRESETS) || localStorage.getItem("ctu_custom_presets");
@@ -24,10 +17,6 @@ class PresetStore {
         }
     }
 
-    /**
-     * Save or update a custom preset.
-     * @param {Object} preset
-     */
     saveCustomPreset(preset) {
         if (!preset.id) {
             preset.id = `custom_${Date.now()}`;
@@ -49,10 +38,6 @@ class PresetStore {
         return preset;
     }
 
-    /**
-     * Delete a custom preset by ID.
-     * @param {string} presetId
-     */
     deleteCustomPreset(presetId) {
         const presets = this.getCustomPresets().filter((p) => p.id !== presetId);
         try {
@@ -62,35 +47,18 @@ class PresetStore {
         }
     }
 
-    /**
-     * Get a specific custom preset by ID.
-     * @param {string} presetId
-     * @returns {Object|null}
-     */
     getCustomPreset(presetId) {
         return this.getCustomPresets().find((p) => p.id === presetId) || null;
     }
 
-    /**
-     * Get the ID of the last active preset selected by user.
-     * @returns {string} Default to 'ctu_cict'
-     */
     getActivePresetId() {
         return localStorage.getItem(STORAGE_KEYS.ACTIVE_PRESET_ID) || localStorage.getItem("ctu_active_preset_id") || "ctu_cict";
     }
 
-    /**
-     * Save the active preset ID selection.
-     * @param {string} presetId
-     */
     setActivePresetId(presetId) {
         localStorage.setItem(STORAGE_KEYS.ACTIVE_PRESET_ID, presetId);
     }
 
-    /**
-     * Retrieve user UI preferences.
-     * @returns {Object}
-     */
     getUISettings() {
         try {
             const raw = localStorage.getItem(STORAGE_KEYS.UI_SETTINGS) || localStorage.getItem("ctu_ui_settings");
@@ -100,10 +68,6 @@ class PresetStore {
         }
     }
 
-    /**
-     * Update user UI preferences.
-     * @param {Object} settings
-     */
     saveUISettings(settings) {
         try {
             const current = this.getUISettings();
@@ -115,5 +79,4 @@ class PresetStore {
     }
 }
 
-// Export singleton instance
 window.presetStore = new PresetStore();

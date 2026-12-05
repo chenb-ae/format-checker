@@ -23,6 +23,8 @@ local_sessions/
 
 # Test data, sample documents, generators, scratch scripts & reference docs
 test_generators/
+tests/
+project_plan/
 TaiLieuMau/
 DinhDang/
 scratch/
@@ -61,3 +63,4 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+GEMINI.md

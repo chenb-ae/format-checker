@@ -1,4 +1,4 @@
-/* Base styles and clean utility classes */
+/* base styles and utility classes */
 :root {
     --bg-page: #f8fafc;
     --text-primary: #1e293b;
@@ -10,7 +10,7 @@
     --ctu-dark-blue: #0369a1;
 }
 
-/* Linear / Vercel Neutral Charcoal Dark Theme */
+/* dark theme palette */
 html.dark {
     --bg-page: #09090B;
     --text-primary: #FAFAFA;
@@ -40,7 +40,7 @@ html.dark body {
     color: #FAFAFA !important;
 }
 
-/* Top Navbar in Dark Mode */
+/* top navbar (dark mode) */
 html.dark header {
     background-color: #09090B !important;
     border-bottom: 1px solid #27272A !important;
@@ -89,7 +89,7 @@ html.dark #drawerHistoryBadge {
     color: #E4E4E7 !important;
 }
 
-/* Button components */
+/* buttons */
 .btn {
     display: inline-flex;
     align-items: center;
@@ -111,7 +111,7 @@ html.dark #drawerHistoryBadge {
     border-color: #cbd5e1;
 }
 
-/* Secondary Buttons in Dark Mode */
+/* secondary buttons (dark mode) */
 html.dark .btn:not(.btn-primary):not(.btn-success):not(.btn-delete) {
     background-color: #18181B !important;
     border: 1px solid #27272A !important;
@@ -132,7 +132,7 @@ html.dark .btn:not(.btn-primary):not(.btn-success):not(.btn-delete):hover svg {
     color: #FAFAFA !important;
 }
 
-/* Primary CTA in Light Mode */
+/* primary CTA (light mode) */
 .btn-primary {
     background-color: #0284c7;
     border-color: #0284c7;
@@ -144,7 +144,7 @@ html.dark .btn:not(.btn-primary):not(.btn-success):not(.btn-delete):hover svg {
     border-color: #0369a1;
 }
 
-/* Primary CTA in Dark Mode: Ivory white background with bold black text */
+/* primary CTA (dark mode) */
 html.dark .btn-primary {
     background-color: #FAFAFA !important;
     border-color: #FAFAFA !important;
@@ -186,7 +186,7 @@ html.dark .btn-success:hover {
     border-color: #34D399 !important;
 }
 
-/* Link-style text button */
+/* link-style button */
 html.dark #btnStagingCreateCustom,
 html.dark #btnOpenCreateCustomPreset {
     color: #60A5FA !important;
@@ -197,7 +197,7 @@ html.dark #btnOpenCreateCustomPreset:hover {
     color: #93C5FD !important;
 }
 
-/* Category filter buttons */
+/* category filter buttons */
 .filter-btn {
     padding: 0.25rem 0.55rem;
     font-size: 0.75rem;
@@ -234,7 +234,7 @@ html.dark .filter-btn.active-filter {
     font-weight: 600;
 }
 
-/* Upload dropzone */
+/* upload dropzone */
 .upload-box {
     border: 2px dashed #cbd5e1;
     background-color: var(--card-bg);
@@ -282,7 +282,7 @@ html.dark .upload-box p.upload-hint {
     color: #71717A !important;
 }
 
-/* Feature cards at the bottom of Home screen */
+/* home feature cards */
 html.dark .feat-card {
     background-color: #121215 !important;
     border: 1px solid #27272A !important;
@@ -296,7 +296,7 @@ html.dark .feat-card .feat-desc {
     color: #71717A !important;
 }
 
-/* A4 Document Canvas Styling: Authentic physical white paper */
+/* A4 document paper canvas */
 .document-a4-sheet {
     background-color: #ffffff !important;
     color: #0f172a !important;
@@ -313,7 +313,7 @@ html.dark .feat-card .feat-desc {
     line-height: 1.5;
 }
 
-/* In dark mode, paper remains crisp physical white against the dark desk chrome */
+/* keep document paper white against dark background */
 html.dark .document-a4-sheet {
     background-color: #ffffff !important;
     color: #0f172a !important;
@@ -325,7 +325,7 @@ html.dark .document-a4-sheet {
     color: inherit;
 }
 
-/* Academic error/warning highlights on document paper - Soft, calm editorial tones */
+/* error/warning highlights on paper */
 .document-a4-sheet .doc-has-error {
     border-left: 3px solid #f43f5e !important;
     padding-left: 0.75rem;
@@ -344,7 +344,7 @@ html.dark .document-a4-sheet {
     margin-left: -0.75rem;
 }
 
-/* Refined semantic badges for status and errors (Linear / Vercel neutral dark) */
+/* status and severity badges */
 .badge-soft-error {
     background-color: #fff1f2;
     color: #be123c;
@@ -398,7 +398,7 @@ html.dark .badge-soft-info {
     border: 1px solid rgba(96, 165, 250, 0.3) !important;
 }
 
-/* Staging Card Elements in Dark Mode */
+/* staging card (dark mode) */
 html.dark #uploadStagingCard {
     background-color: #121215 !important;
     border: 1px solid #27272A !important;
@@ -430,7 +430,7 @@ html.dark #btnCancelStaging:hover {
     color: #FAFAFA !important;
 }
 
-/* Applied Preset Card in Staging */
+/* applied preset card in staging */
 html.dark #stagingActivePresetCard {
     background-color: #18181B !important;
     border: 1px solid #2E2E32 !important;
@@ -464,7 +464,7 @@ html.dark #btnOpenPresetModalFromStaging:hover {
     color: #FAFAFA !important;
 }
 
-/* Small parameter chips in Staging */
+/* parameter chips in staging */
 html.dark .staging-spec-chip {
     background-color: #202024 !important;
     border: 1px solid #2E2E32 !important;
@@ -483,7 +483,7 @@ html.dark .staging-spec-chip .spec-dot {
     background-color: #71717A !important;
 }
 
-/* Scope Checkbox Cards in Staging */
+/* scope checkbox cards in staging */
 html.dark .scope-choice-card {
     background-color: #18181B !important;
     border: 1px solid #27272A !important;
@@ -501,7 +501,7 @@ html.dark .scope-choice-card .scope-desc {
     color: #71717A !important;
 }
 
-/* Preset Chips & Modal Items */
+/* preset chips and modal items */
 html.dark .preset-chip-item {
     background-color: #18181B !important;
     border: 1px solid #27272A !important;
@@ -528,7 +528,7 @@ html.dark .preset-chip-item .preset-desc {
     color: #71717A !important;
 }
 
-/* Audit View Top Bar */
+/* review screen top bar */
 html.dark #resultsScreen > div:first-child {
     background-color: #121215 !important;
     border: 1px solid #27272A !important;
@@ -565,7 +565,7 @@ html.dark .summary-warnings-text {
     color: #FBBF24 !important;
 }
 
-/* Left Column: A4 Document Canvas */
+/* left column: A4 preview */
 html.dark #previewColumn {
     background-color: #121215 !important;
     border: 1px solid #27272A !important;
@@ -589,7 +589,7 @@ html.dark #documentPreviewWrapper {
     background-color: #161619 !important;
 }
 
-/* Margin diagnostic alert box */
+/* margin diagnostic alert */
 html.dark #previewMarginDiagnostic {
     background-color: #18181B !important;
     border: 1px solid #3F3F46 !important;
@@ -609,7 +609,7 @@ html.dark #previewMarginDiagnostic span.dark\:text-rose-400 {
     color: #FCA5A5 !important;
 }
 
-/* Right Column: Issues Reviewer */
+/* right column: issues list */
 html.dark #issuesColumn {
     background-color: #0F0F12 !important;
     border: 1px solid #27272A !important;
@@ -662,7 +662,7 @@ html.dark #selectedIssuesCountBadge {
     color: #A1A1AA !important;
 }
 
-/* Visual margin ruler line for thesis binding (Left 3.5cm, Top 2cm, Right 2cm, Bottom 2cm) */
+/* binding margin guide line */
 .margin-indicator-line {
     position: absolute;
     top: 0;
@@ -673,7 +673,7 @@ html.dark #selectedIssuesCountBadge {
     pointer-events: none;
 }
 
-/* Academic Table in Document Preview */
+/* tables in document preview */
 .academic-preview-table {
     width: 100%;
     border-collapse: collapse;
@@ -699,7 +699,7 @@ html.dark #selectedIssuesCountBadge {
     background-color: #ffffff !important;
 }
 
-/* Focus highlight animation on click from issue card */
+/* pulse highlight when jumping to an issue */
 @keyframes targetPulse {
     0% {
         box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.6);
@@ -720,7 +720,7 @@ html.dark #selectedIssuesCountBadge {
     border-radius: 4px;
 }
 
-/* Minimalist Issue Cards */
+/* issue cards */
 .issue-card {
     background-color: var(--card-bg);
     border: 1px solid var(--border-color);
@@ -735,7 +735,7 @@ html.dark #selectedIssuesCountBadge {
     box-shadow: 0 2px 4px -1px rgba(0, 0, 0, 0.05);
 }
 
-/* Issue Cards in Dark Mode */
+/* issue cards (dark mode) */
 html.dark .issue-card {
     background-color: #141417 !important;
     border: 1px solid #242429 !important;
@@ -796,7 +796,7 @@ html.dark .issue-card .issue-suggestion-box {
     color: #A1A1AA !important;
 }
 
-/* Mobile workspace tabs */
+/* mobile workspace tabs */
 .mobile-tab-btn {
     flex: 1;
     padding: 0.5rem;
@@ -827,7 +827,7 @@ html.dark .mobile-tab-btn.active-tab {
     background-color: #18181B;
 }
 
-/* Modals & Settings Dropdown in Dark Mode */
+/* modals and settings dropdown (dark mode) */
 html.dark #presetModal > div,
 html.dark #customPresetModal > div,
 html.dark #headingNumberingModal > div {
@@ -873,7 +873,7 @@ html.dark select:focus {
     outline: none !important;
 }
 
-/* Theme & Language choices in Settings popup */
+/* theme and language controls in settings */
 html.dark .theme-choice-btn,
 html.dark .lang-choice-btn {
     background-color: #18181B !important;
@@ -895,7 +895,7 @@ html.dark .lang-choice-btn.active {
     font-weight: 700 !important;
 }
 
-/* Dedicated History Screen */
+/* history screen */
 html.dark #historyScreen > div:first-child,
 html.dark #historyScreen .grid > div {
     background-color: #121215 !important;
@@ -911,7 +911,7 @@ html.dark .history-item-card:hover {
     border-color: #3F3F46 !important;
 }
 
-/* Navigation Drawer */
+/* navigation drawer */
 html.dark #navDrawer .bg-white {
     background-color: #121215 !important;
     border-right: 1px solid #27272A !important;
@@ -927,7 +927,7 @@ html.dark #navDrawer .border-t {
     background-color: #121215 !important;
 }
 
-/* Custom modern scrollbars in Dark Mode */
+/* dark mode scrollbars */
 * {
     scrollbar-width: thin;
     scrollbar-color: #cbd5e1 transparent;
@@ -963,7 +963,7 @@ html.dark ::-webkit-scrollbar-thumb:hover {
     background: #3F3F46;
 }
 
-/* Split-pane dual-window layout for review screen */
+/* split-pane layout on review screen */
 @media (min-width: 1024px) {
     #resultsScreen {
         height: calc(100vh - 5.5rem);

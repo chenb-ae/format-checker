@@ -1,15 +1,11 @@
-/**
- * Vercel build script:
- * Injects BACKEND_API_URL from environment variables into frontend/config.js.
- * This runs automatically during Vercel deployment build step.
- */
+// inject BACKEND_API_URL into frontend/config.js during Vercel build
 const fs = require('fs');
 const path = require('path');
 
 const configPath = path.join(__dirname, 'frontend', 'config.js');
 const backendUrl = process.env.BACKEND_API_URL || '';
 
-const content = `// Auto-generated during Vercel build phase
+const content = `// auto-generated during Vercel build
 window.APP_CONFIG = {
     BACKEND_API_URL: "${backendUrl.trim()}"
 };

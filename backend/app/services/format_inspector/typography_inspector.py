@@ -1,14 +1,17 @@
 import re
-from typing import List
+from typing import List, Optional
 from docx import Document
 from backend.app.schemas.rule_schema import InspectionRuleConfig
 from backend.app.models.report_models import IssueItem, LocationInfo
-from backend.app.services.docx_parser.structure_extractor import StructureExtractor
+from backend.app.services.docx_parser.structure_extractor import StructureExtractor, DocumentStructure
 from backend.app.services.docx_parser.style_extractor import (
     get_effective_font_name,
     get_effective_font_size,
     get_effective_alignment,
     get_effective_line_spacing,
+    get_effective_spacing_before,
+    get_effective_spacing_after,
+    get_effective_first_line_indent,
     get_visible_text,
     is_toc_or_index_entry
 )
@@ -16,7 +19,7 @@ from backend.app.services.docx_parser.style_extractor import (
 class TypographyInspector:
     @staticmethod
     def _is_list_paragraph(p) -> bool:
-        """Check whether paragraph uses a List style or Word list numbering (<w:numPr>)."""
+        """true if paragraph uses a List style or <w:numPr>"""
         style_name = p.style.name.lower() if (p is not None and p.style and p.style.name) else ""
         if "list" in style_name:
             return True
@@ -28,11 +31,10 @@ class TypographyInspector:
 
     @staticmethod
     def is_special_paragraph(p_text: str, in_bibliography: bool, p=None) -> bool:
-        """Identify non-body paragraphs (headings, captions, title, table of contents/figures, images, bibliography)."""
+        """true for non-body paragraphs (headings, captions, TOC, images, bibliography)"""
         if in_bibliography:
             return True
             
-        # Check paragraph style name if paragraph object is provided
         if p is not None and p.style and p.style.name:
             style_name = p.style.name.lower()
             if any(k in style_name for k in ["heading", "title", "subtitle", "caption", "toc", "table of figures", "list of", "header", "footer"]):
@@ -42,19 +44,19 @@ class TypographyInspector:
         if not text_strip or len(text_strip) < 20:
             return True
 
-        # Exclude TOC / List of Tables / List of Figures lines with dot-leaders or tab page numbers
+        # skip TOC and list of tables/figures entries
         if is_toc_or_index_entry(p, text_strip):
             return True
 
-        # Heading patterns (only short title-like lines, not normal body sentences starting with 'Chương 1 trình bày...')
+        # only match short heading-like lines, not body sentences starting with "Chương 1 ..."
         if len(text_strip) < 100 and not text_strip.endswith(('.', ':', ';', ',')) and re.match(r"^(CHƯƠNG\s+\d+|CHAPTER\s+\d+|PHẦN\s+\d+|\d+\.\d+)", text_strip, re.IGNORECASE):
             return True
 
-        # Common document labels, captions, and placeholders
+        # captions, titles, and placeholders
         if re.match(r"^(Bảng\s+\d+|Hình\s+\d+|Table\s+\d+|Figure\s+\d+|BÁO CÁO|ĐƠN VỊ ĐÀO TẠO|Nguồn:|Source:|TÀI LIỆU THAM KHẢO|REFERENCES|BIBLIOGRAPHY|\[---|---)", text_strip, re.IGNORECASE):
             return True
 
-        # Check for drawing or picture XML nodes
+        # drawing or picture nodes
         if p is not None and hasattr(p, '_p'):
             if p._p.xpath('.//w:drawing') or p._p.xpath('.//w:pict'):
                 return True
@@ -62,11 +64,19 @@ class TypographyInspector:
         return False
 
     @classmethod
-    def inspect(cls, doc: Document, config: InspectionRuleConfig) -> List[IssueItem]:
+    def inspect(
+        cls,
+        doc: Document,
+        config: InspectionRuleConfig,
+        doc_struct: Optional[DocumentStructure] = None
+    ) -> List[IssueItem]:
         issues: List[IssueItem] = []
         rule = config.body_text
         in_bibliography = False
-        _, cover_set = StructureExtractor.detect_sections_and_cover(doc)
+        if doc_struct is not None:
+            cover_set = set(doc_struct.cover_page_paragraphs)
+        else:
+            _, cover_set = StructureExtractor.detect_sections_and_cover(doc)
         strip_prefix_pattern = re.compile(
             r"^((?:CHƯƠNG|CHAPTER|PHẦN|PART|SECTION)\s+(?:[IVXLCDM]+|\d+)\s*[:\.\-–—]?|\d+(\.\d+)*\s*[:\.\-–—]?)\s*",
             re.IGNORECASE
@@ -96,8 +106,8 @@ class TypographyInspector:
                 
             snippet = text_strip[:80] + ("..." if len(text_strip) > 80 else "")
             is_list_item = cls._is_list_paragraph(p)
-            
-            # 1. Paragraph alignment validation (skip list items, centered display equations, and short labels)
+
+            # alignment, paragraph spacing, and first-line indent checks on body paragraphs
             if not is_list_item and len(text_strip) >= 60:
                 align = get_effective_alignment(p)
                 is_centered_equation = (
@@ -105,19 +115,61 @@ class TypographyInspector:
                     and "=" in text_strip
                     and len(text_strip) < 120
                 )
-                if not is_centered_equation and rule.alignment == "JUSTIFY" and align != "JUSTIFY":
-                    issues.append(IssueItem(
-                        category="TYPOGRAPHY",
-                        severity="WARNING",
-                        code="TYPOGRAPHY_ALIGNMENT_INVALID",
-                        message=f"Đoạn văn căn lề '{align}', trong khi quy định yêu cầu căn đều 2 bên (JUSTIFY).",
-                        expected="JUSTIFY (Căn đều 2 bên)",
-                        actual=align,
-                        location=LocationInfo(paragraph_index=idx, snippet=snippet),
-                        suggestion="Chọn đoạn văn và nhấn Ctrl + J để căn đều hai bên."
-                    ))
-                
-            # 2. Line spacing validation
+                if not is_centered_equation:
+                    expected_align = (rule.alignment or "JUSTIFY").upper()
+                    if align != expected_align:
+                        issues.append(IssueItem(
+                            category="TYPOGRAPHY",
+                            severity="WARNING",
+                            code="TYPOGRAPHY_ALIGNMENT_INVALID",
+                            message=f"Đoạn văn căn lề '{align}', trong khi quy định yêu cầu '{expected_align}'.",
+                            expected=expected_align,
+                            actual=align,
+                            location=LocationInfo(paragraph_index=idx, snippet=snippet),
+                            suggestion=f"Chọn đoạn văn và chỉnh căn lề thành {expected_align}."
+                        ))
+
+                    sb = get_effective_spacing_before(p)
+                    if abs(sb - rule.space_before_pt) > rule.spacing_tolerance_pt:
+                        issues.append(IssueItem(
+                            category="TYPOGRAPHY",
+                            severity="WARNING",
+                            code="TYPOGRAPHY_SPACE_BEFORE_INVALID",
+                            message=f"Khoảng cách trước đoạn là {sb}pt, quy định yêu cầu {rule.space_before_pt}pt.",
+                            expected=f"{rule.space_before_pt} pt (±{rule.spacing_tolerance_pt}pt)",
+                            actual=f"{sb} pt",
+                            location=LocationInfo(paragraph_index=idx, snippet=snippet),
+                            suggestion=f"Chỉnh Spacing Before thành {rule.space_before_pt} pt."
+                        ))
+
+                    sa = get_effective_spacing_after(p)
+                    if abs(sa - rule.space_after_pt) > rule.spacing_tolerance_pt:
+                        issues.append(IssueItem(
+                            category="TYPOGRAPHY",
+                            severity="WARNING",
+                            code="TYPOGRAPHY_SPACE_AFTER_INVALID",
+                            message=f"Khoảng cách sau đoạn là {sa}pt, quy định yêu cầu {rule.space_after_pt}pt.",
+                            expected=f"{rule.space_after_pt} pt (±{rule.spacing_tolerance_pt}pt)",
+                            actual=f"{sa} pt",
+                            location=LocationInfo(paragraph_index=idx, snippet=snippet),
+                            suggestion=f"Chỉnh Spacing After thành {rule.space_after_pt} pt."
+                        ))
+
+                    if rule.first_line_indent_cm > 0:
+                        fli = get_effective_first_line_indent(p)
+                        if abs(fli - rule.first_line_indent_cm) > rule.indent_tolerance_cm:
+                            issues.append(IssueItem(
+                                category="TYPOGRAPHY",
+                                severity="WARNING",
+                                code="TYPOGRAPHY_INDENT_INVALID",
+                                message=f"Thụt đầu dòng là {fli}cm, quy định yêu cầu {rule.first_line_indent_cm}cm.",
+                                expected=f"{rule.first_line_indent_cm} cm (±{rule.indent_tolerance_cm}cm)",
+                                actual=f"{fli} cm",
+                                location=LocationInfo(paragraph_index=idx, snippet=snippet),
+                                suggestion=f"Đặt First Line Indent thành {rule.first_line_indent_cm} cm."
+                            ))
+
+            # line spacing check
             line_spacing = get_effective_line_spacing(p)
             if abs(line_spacing - rule.line_spacing_value) > rule.line_spacing_tolerance:
                 issues.append(IssueItem(
@@ -130,8 +182,9 @@ class TypographyInspector:
                     location=LocationInfo(paragraph_index=idx, snippet=snippet),
                     suggestion=f"Vào hộp thoại Đoạn văn (Paragraph) -> Dãn dòng -> Đặt dãn dòng {rule.line_spacing_value}."
                 ))
-                
-            # 3. Font family and font size validation on runs (report each defect type at most once per paragraph)
+
+            # font family and size check (report each defect once per paragraph)
+            allowed_fonts_lower = {f.lower() for f in rule.font_family}
             reported_font = False
             reported_size = False
             for run in p.runs:
@@ -141,7 +194,7 @@ class TypographyInspector:
 
                 if not reported_font:
                     font_name = get_effective_font_name(run, p, doc)
-                    if font_name not in rule.font_family:
+                    if font_name.lower() not in allowed_fonts_lower:
                         issues.append(IssueItem(
                             category="TYPOGRAPHY",
                             severity="ERROR",

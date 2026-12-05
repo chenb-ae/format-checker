@@ -19,6 +19,8 @@ cloudbuild.yaml
 
 # Test suites, sample documents, scratch scripts & raw reference docs
 test_generators/
+tests/
+project_plan/
 TaiLieuMau/
 DinhDang/
 scratch/
@@ -54,3 +56,4 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+GEMINI.md
