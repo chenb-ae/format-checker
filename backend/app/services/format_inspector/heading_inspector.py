@@ -3,7 +3,7 @@ from typing import List, Dict, Optional, Any
 from docx import Document
 from backend.app.schemas.rule_schema import InspectionRuleConfig, HeadingLevelRule
 from backend.app.models.report_models import IssueItem, LocationInfo
-from backend.app.services.docx_parser.structure_extractor import StructureExtractor, HeadingNode, DocumentStructure
+from backend.app.services.docx_parser.structure_extractor import StructureExtractor, DocumentStructure
 from backend.app.services.docx_parser.style_extractor import (
     get_effective_font_name,
     get_effective_font_size,
@@ -30,8 +30,11 @@ class HeadingInspector:
     )
 
     CHAPTER_PATTERN = re.compile(
-        r"^(CHƯƠNG|CHAPTER|PHẦN|PART)\s+([IVXLCDM]+|\d+)",
-        re.IGNORECASE
+        r"^((?i:CHƯƠNG|CHAPTER|PHẦN|PART))\s+(\d+|[IVXLCDM]+)(?=[\s:\.\-–—]|$)"
+    )
+
+    VALID_ROMAN_RE = re.compile(
+        r"^M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$"
     )
 
     SUBHEADING_PATTERN = re.compile(
@@ -42,9 +45,9 @@ class HeadingInspector:
     ROMAN_VALUES = {'I': 1, 'V': 5, 'X': 10, 'L': 50, 'C': 100, 'D': 500, 'M': 1000}
 
     @classmethod
-    def _roman_to_int(cls, s: str) -> Optional[int]:
-        s = s.upper()
-        if not all(c in cls.ROMAN_VALUES for c in s):
+    def _roman_to_int(cls, s: str, max_val: int = 50) -> Optional[int]:
+        s = s.strip().upper()
+        if not s or not cls.VALID_ROMAN_RE.match(s):
             return None
         total = 0
         prev = 0
@@ -55,7 +58,16 @@ class HeadingInspector:
             else:
                 total += val
                 prev = val
-        return total
+        return total if 1 <= total <= max_val else None
+
+    @staticmethod
+    def _format_missing_sequence(label_fn, start: int, end: int, limit: int = 10) -> List[str]:
+        """format up to `limit` missing items and append overflow summary"""
+        total = max(0, end - start)
+        items = [label_fn(i) for i in range(start, min(end, start + limit))]
+        if total > limit:
+            items.append(f"... (+{total - limit})")
+        return items
 
     @classmethod
     def _int_to_roman(cls, n: int) -> str:
@@ -158,10 +170,11 @@ class HeadingInspector:
                     else:
                         if prev_chapter is not None:
                             if ch_num > prev_chapter + 1:
-                                missing = [
-                                    f"{kw} {cls._int_to_roman(i) if is_roman else i}"
-                                    for i in range(prev_chapter + 1, ch_num)
-                                ]
+                                missing = cls._format_missing_sequence(
+                                    lambda i: f"{kw} {cls._int_to_roman(i) if is_roman else i}",
+                                    prev_chapter + 1,
+                                    ch_num,
+                                )
                                 issues.append(IssueItem(
                                     category="HEADING",
                                     severity="ERROR",
@@ -190,10 +203,11 @@ class HeadingInspector:
                                     fixable=False
                                 ))
                         elif ch_num > 1:
-                            missing_ch = [
-                                f"{kw} {cls._int_to_roman(i) if is_roman else i}"
-                                for i in range(1, ch_num)
-                            ]
+                            missing_ch = cls._format_missing_sequence(
+                                lambda i: f"{kw} {cls._int_to_roman(i) if is_roman else i}",
+                                1,
+                                ch_num,
+                            )
                             first_ch = f"{kw} {'I' if is_roman else '1'}"
                             issues.append(IssueItem(
                                 category="HEADING",
@@ -247,7 +261,11 @@ class HeadingInspector:
                         prev_val = prev_subheading[scope_key]
                         if prev_val is not None:
                             if sec_idx_num > prev_val + 1:
-                                missing = [f"{parent_prefix}.{i}" for i in range(prev_val + 1, sec_idx_num)]
+                                missing = cls._format_missing_sequence(
+                                    lambda i: f"{parent_prefix}.{i}",
+                                    prev_val + 1,
+                                    sec_idx_num,
+                                )
                                 issues.append(IssueItem(
                                     category="HEADING",
                                     severity="ERROR",
@@ -278,7 +296,11 @@ class HeadingInspector:
                                     fixable=False
                                 ))
                         elif sec_idx_num > 1:
-                            missing_subs = [f"{parent_prefix}.{i}" for i in range(1, sec_idx_num)]
+                            missing_subs = cls._format_missing_sequence(
+                                lambda i: f"{parent_prefix}.{i}",
+                                1,
+                                sec_idx_num,
+                            )
                             issues.append(IssueItem(
                                 category="HEADING",
                                 severity="ERROR",
@@ -329,13 +351,13 @@ class HeadingInspector:
                 code="MISSING_DOCUMENT_OUTLINE",
                 message=(
                     f"Tài liệu có {structure.total_paragraphs_count} đoạn văn nhưng hoàn toàn không sử dụng "
-                    f"các kiểu tiêu đề chuẩn của Word (Heading 1-{max_levels}). "
+                    f"các kiểu tiêu đề chuẩn (Heading 1-{max_levels}). "
                     f"Điều này khiến tài liệu không thể tạo Mục lục tự động và không có cấu trúc phân cấp."
                 ),
-                expected="Sử dụng Word Styles (Heading 1, Heading 2, Heading 3) cho các tiêu đề",
-                actual="Không có đoạn văn nào dùng Heading style (tất cả là Normal hoặc chữ thường)",
+                expected="Sử dụng Styles (Heading 1, Heading 2, Heading 3) cho các tiêu đề",
+                actual="Không có đoạn văn nào dùng Heading (tất cả là Normal hoặc chữ thường)",
                 location=LocationInfo(paragraph_index=1, snippet=snippet),
-                suggestion="Gán kiểu Heading 1 cho các tên chương, Heading 2 cho các mục 1.1, Heading 3 cho mục 1.1.1 để tạo dàn ý chuẩn.",
+                suggestion="Vào Home → Styles: gán Heading 1 cho tên chương, Heading 2 cho mục 1.1, Heading 3 cho mục 1.1.1 để tạo dàn ý chuẩn.",
                 fixable=False
             ))
 
@@ -359,7 +381,7 @@ class HeadingInspector:
                         paragraph_index=item["paragraph_index"],
                         snippet=item["text"][:80]
                     ),
-                    suggestion=f"Kiểm tra lại xem đây có phải đề mục hay chỉ là đoạn nhấn mạnh trước khi gán '{item['expected_style']}'.",
+                    suggestion=f"Kiểm tra lại xem đây có phải đề mục hay chỉ là đoạn nhấn mạnh; nếu đúng, vào Home → Styles và chọn '{item['expected_style']}'.",
                     fixable=False,
                     confidence=conf,
                     requires_confirmation=True
@@ -371,8 +393,8 @@ class HeadingInspector:
                     code="HEADING_STYLE_NOT_ASSIGNED",
                     message=(
                         f"Đoạn văn '{item['text'][:60]}' khớp với mẫu tiêu đề Cấp {item['derived_level']} "
-                        f"nhưng đang sử dụng kiểu '{item['actual_style']}'. "
-                        f"Cần gán Word Style '{item['expected_style']}' để tạo Mục lục tự động."
+                        f"nhưng đang sử dụng Style '{item['actual_style']}'. "
+                        f"Cần gán Style '{item['expected_style']}' để tạo Mục lục tự động."
                     ),
                     expected=f"Style '{item['expected_style']}'",
                     actual=f"Style '{item['actual_style']}'",
@@ -380,7 +402,7 @@ class HeadingInspector:
                         paragraph_index=item["paragraph_index"],
                         snippet=item["text"][:80]
                     ),
-                    suggestion=f"Chọn đoạn văn này và gán Word Style '{item['expected_style']}'.",
+                    suggestion=f"Vào Home → Styles: chọn đoạn văn này và gán '{item['expected_style']}'.",
                     fixable=True,
                     confidence=conf,
                     requires_confirmation=False
@@ -434,7 +456,7 @@ class HeadingInspector:
                     expected="Đánh số phân cấp rõ ràng hoặc định dạng phân biệt",
                     actual="Cùng định dạng thị giác không có số phân cấp",
                     location=LocationInfo(paragraph_index=p_idx, snippet=text_snippet),
-                    suggestion="Đánh số thứ tự cho các đề mục hoặc gán Word Style tương ứng.",
+                    suggestion="Đánh số thứ tự cho các đề mục hoặc vào Home → Styles để gán cấp tương ứng.",
                     fixable=False
                 ))
             elif issue_type == "MAX_LEVEL_EXCEEDED":
@@ -477,10 +499,10 @@ class HeadingInspector:
                         severity="ERROR",
                         code="HEADING_CASE_INVALID",
                         message=f"Tiêu đề {node.style_name} '{snippet}' phải được viết hoa toàn bộ.",
-                        expected="Viết hoa toàn bộ (UPPERCASE)",
+                        expected="UPPERCASE",
                         actual=text_strip,
                         location=LocationInfo(paragraph_index=node.paragraph_index, snippet=snippet),
-                        suggestion="Chuyển văn bản tiêu đề thành chữ in hoa hoặc bật thuộc tính All Caps.",
+                        suggestion=f"Vào Home → Font: bật All Caps hoặc chuyển chữ thành in hoa (hoặc áp dụng lại Style {node.style_name} sau khi chuẩn hóa Styles).",
                         fixable=True
                     ))
 
@@ -501,7 +523,7 @@ class HeadingInspector:
                     expected=expected_align,
                     actual=actual_align,
                     location=LocationInfo(paragraph_index=node.paragraph_index, snippet=snippet),
-                    suggestion=f"Chỉnh căn lề của {node.style_name} thành {expected_align}.",
+                    suggestion=f"Vào Home → Paragraph → Alignment: chọn {expected_align} (hoặc áp dụng lại Style {node.style_name} sau khi chuẩn hóa Styles).",
                     fixable=True
                 ))
 
@@ -512,10 +534,10 @@ class HeadingInspector:
                     severity="ERROR",
                     code="HEADING_BOLD_INVALID",
                     message=f"Tiêu đề {node.style_name} '{snippet}' chưa được in đậm theo quy định.",
-                    expected="In đậm (Bold)",
+                    expected="Bold",
                     actual="Không in đậm",
                     location=LocationInfo(paragraph_index=node.paragraph_index, snippet=snippet),
-                    suggestion=f"Bật in đậm cho {node.style_name}.",
+                    suggestion=f"Vào Home → Font: bật Bold (hoặc áp dụng lại Style {node.style_name} sau khi chuẩn hóa Styles).",
                     fixable=True
                 ))
             if rule.italic and not get_effective_italic(p, doc):
@@ -524,10 +546,10 @@ class HeadingInspector:
                     severity="WARNING",
                     code="HEADING_ITALIC_INVALID",
                     message=f"Tiêu đề {node.style_name} '{snippet}' cần được in nghiêng theo quy định.",
-                    expected="In nghiêng (Italic)",
+                    expected="Italic",
                     actual="Không in nghiêng",
                     location=LocationInfo(paragraph_index=node.paragraph_index, snippet=snippet),
-                    suggestion=f"Bật in nghiêng cho {node.style_name}.",
+                    suggestion=f"Vào Home → Font: bật Italic (hoặc áp dụng lại Style {node.style_name} sau khi chuẩn hóa Styles).",
                     fixable=True
                 ))
 
@@ -549,7 +571,7 @@ class HeadingInspector:
                             expected=", ".join(rule.font_family),
                             actual=font_name,
                             location=LocationInfo(paragraph_index=node.paragraph_index, snippet=snippet),
-                            suggestion=f"Đổi phông chữ của {node.style_name} sang {rule.font_family[0]}.",
+                            suggestion=f"Vào Home → Font: chọn {rule.font_family[0]} (hoặc áp dụng lại Style {node.style_name} sau khi chuẩn hóa Styles).",
                             fixable=True
                         ))
                         reported_h_font = True
@@ -565,7 +587,7 @@ class HeadingInspector:
                             expected=f"{rule.font_size_pt} pt",
                             actual=f"{font_size} pt",
                             location=LocationInfo(paragraph_index=node.paragraph_index, snippet=snippet),
-                            suggestion=f"Chỉnh cỡ chữ của {node.style_name} thành {rule.font_size_pt} pt.",
+                            suggestion=f"Vào Home → Font → Font Size: đặt {rule.font_size_pt} pt (hoặc áp dụng lại Style {node.style_name} sau khi chuẩn hóa Styles).",
                             fixable=True
                         ))
                         reported_h_size = True

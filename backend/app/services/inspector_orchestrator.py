@@ -13,7 +13,7 @@ from backend.app.models.report_models import (
     DocumentPreviewElement
 )
 from backend.app.services.docx_parser.structure_extractor import StructureExtractor, HeadingNode, DocumentStructure
-from backend.app.services.docx_parser.style_extractor import get_effective_alignment, get_visible_text
+from backend.app.services.docx_parser.style_extractor import get_effective_alignment, get_visible_text, safe_style_name
 from backend.app.services.format_inspector.margin_inspector import MarginInspector
 from backend.app.services.format_inspector.typography_inspector import TypographyInspector
 from backend.app.services.format_inspector.heading_inspector import HeadingInspector
@@ -119,7 +119,7 @@ class InspectorOrchestrator:
                     p = doc.paragraphs[p_idx - 1]
                     txt = get_visible_text(p._p).strip()
                     if txt:
-                        style_name = p.style.name if p.style else "Normal"
+                        style_name = safe_style_name(p, "Normal")
                         m_level = re.match(r"^heading\s*(\d+)$", style_name, re.IGNORECASE)
                         is_heading = bool(m_level)
                         heading_level = int(m_level.group(1)) if m_level else 0

@@ -88,6 +88,36 @@ function extractFilenameFromDisposition(response, fallbackName) {
     return fallbackName;
 }
 
+async function assertOk(response, fallbackPrefix = null) {
+    if (response.ok) return response;
+
+    let errorDetail = "";
+    try {
+        const errJson = await response.json();
+        const rawDetail = errJson && errJson.detail;
+        if (typeof rawDetail === "string") {
+            errorDetail = rawDetail;
+        } else if (Array.isArray(rawDetail)) {
+            errorDetail = rawDetail
+                .map((item) => {
+                    if (typeof item === "string") return item;
+                    if (item && typeof item === "object") return item.msg || JSON.stringify(item);
+                    return String(item);
+                })
+                .filter(Boolean)
+                .join("; ");
+        } else if (rawDetail && typeof rawDetail === "object") {
+            errorDetail = rawDetail.message || JSON.stringify(rawDetail);
+        }
+    } catch (e) {}
+
+    if (!errorDetail) {
+        const statusMsg = response.statusText || `HTTP ${response.status}`;
+        errorDetail = fallbackPrefix ? `${fallbackPrefix}: ${statusMsg}` : statusMsg;
+    }
+    throw new Error(errorDetail);
+}
+
 class ApiService {
     get baseUrl() {
         return getApiBaseUrl();
@@ -95,17 +125,7 @@ class ApiService {
 
     async fetchPresets() {
         const response = await safeFetch(`${this.baseUrl}/presets`);
-        if (!response.ok) {
-            throw new Error(`Failed to load presets: ${response.statusText}`);
-        }
-        return await response.json();
-    }
-
-    async fetchPresetDetail(presetId) {
-        const response = await safeFetch(`${this.baseUrl}/presets/${presetId}`);
-        if (!response.ok) {
-            throw new Error(`Failed to load preset ${presetId}: ${response.statusText}`);
-        }
+        await assertOk(response, "Failed to load presets");
         return await response.json();
     }
 
@@ -127,15 +147,7 @@ class ApiService {
             body: formData
         });
 
-        if (!response.ok) {
-            let errorDetail = response.statusText;
-            try {
-                const errJson = await response.json();
-                errorDetail = errJson.detail || errorDetail;
-            } catch (e) {}
-            throw new Error(errorDetail);
-        }
-
+        await assertOk(response);
         return await response.json();
     }
 
@@ -151,6 +163,7 @@ class ApiService {
         formData.append("apply_annotations", String(Boolean(options.applyAnnotations)));
         formData.append("check_format", String(options.checkFormat !== undefined ? options.checkFormat : true));
         formData.append("check_citation", String(options.checkCitation !== undefined ? options.checkCitation : true));
+        formData.append("word_term_lang", options.wordTermLang || "vi");
 
         if (customRules) {
             formData.append("custom_rules", typeof customRules === "string" ? customRules : JSON.stringify(customRules));
@@ -169,105 +182,11 @@ class ApiService {
             body: formData
         });
 
-        if (!response.ok) {
-            let errorDetail = response.statusText;
-            try {
-                const errJson = await response.json();
-                errorDetail = errJson.detail || errorDetail;
-            } catch (e) {}
-            throw new Error(errorDetail);
-        }
+        await assertOk(response);
 
         const blob = await response.blob();
         const filename = extractFilenameFromDisposition(response, "tai_lieu_xuat.docx");
         return { blob, filename };
-    }
-
-    async autofixDocument(file, presetId, customRules = null, selection = null, mode = "full", fileNameOverride = null) {
-        const safeBlob = await ensureUploadableBlob(file);
-        const uploadName = fileNameOverride || (file && file.name) || "document.docx";
-        const formData = new FormData();
-        formData.append("file", safeBlob, uploadName);
-        formData.append("preset_id", presetId);
-        formData.append("mode", mode);
-
-        if (customRules) {
-            formData.append("custom_rules", typeof customRules === "string" ? customRules : JSON.stringify(customRules));
-        }
-        if (selection) {
-            formData.append("selection", typeof selection === "string" ? selection : JSON.stringify(selection));
-        }
-
-        const response = await safeFetch(`${this.baseUrl}/autofix`, {
-            method: "POST",
-            body: formData
-        });
-
-        if (!response.ok) {
-            let errorDetail = response.statusText;
-            try {
-                const errJson = await response.json();
-                errorDetail = errJson.detail || errorDetail;
-            } catch (e) {}
-            throw new Error(errorDetail);
-        }
-
-        const blob = await response.blob();
-        const filename = extractFilenameFromDisposition(response, "chuan_hoa.docx");
-        return { blob, filename };
-    }
-
-    async autoFixDocument(file, presetId, customRules = null, selection = null, mode = "full", fileNameOverride = null) {
-        return await this.autofixDocument(file, presetId, customRules, selection, mode, fileNameOverride);
-    }
-
-    async downloadAnnotatedDocument(file, presetId, customRules = null, checkFormat = true, checkCitation = true, fileNameOverride = null) {
-        const safeBlob = await ensureUploadableBlob(file);
-        const uploadName = fileNameOverride || (file && file.name) || "document.docx";
-        const formData = new FormData();
-        formData.append("file", safeBlob, uploadName);
-        formData.append("preset_id", presetId);
-        formData.append("check_format", String(checkFormat));
-        formData.append("check_citation", String(checkCitation));
-
-        if (customRules) {
-            formData.append("custom_rules", typeof customRules === "string" ? customRules : JSON.stringify(customRules));
-        }
-
-        const response = await safeFetch(`${this.baseUrl}/inspect/annotated`, {
-            method: "POST",
-            body: formData
-        });
-
-        if (!response.ok) {
-            let errorDetail = response.statusText;
-            try {
-                const errJson = await response.json();
-                errorDetail = errJson.detail || errorDetail;
-            } catch (e) {}
-            throw new Error(errorDetail);
-        }
-
-        const blob = await response.blob();
-        const filename = extractFilenameFromDisposition(response, "nhan_xet_loi.docx");
-        return { blob, filename };
-    }
-
-    async verifyCitations(references) {
-        const response = await safeFetch(`${this.baseUrl}/citations/verify`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ references: references || [] })
-        });
-        if (!response.ok) {
-            let errorDetail = response.statusText;
-            try {
-                const errJson = await response.json();
-                errorDetail = errJson.detail || errorDetail;
-            } catch (e) {}
-            throw new Error(errorDetail);
-        }
-        return await response.json();
     }
 
     async verifyDocumentCitations(file, fileNameOverride = null) {
@@ -280,42 +199,7 @@ class ApiService {
             method: "POST",
             body: formData
         });
-        if (!response.ok) {
-            let errorDetail = response.statusText;
-            try {
-                const errJson = await response.json();
-                errorDetail = errJson.detail || errorDetail;
-            } catch (e) {}
-            throw new Error(errorDetail);
-        }
-        return await response.json();
-    }
-
-    async previewAutoFix(file, presetId, customRules = null, selection = null, fileNameOverride = null) {
-        const safeBlob = await ensureUploadableBlob(file);
-        const uploadName = fileNameOverride || (file && file.name) || "document.docx";
-        const formData = new FormData();
-        formData.append("file", safeBlob, uploadName);
-        formData.append("preset_id", presetId);
-        if (customRules) {
-            formData.append("custom_rules", typeof customRules === "string" ? customRules : JSON.stringify(customRules));
-        }
-        if (selection) {
-            formData.append("selection", typeof selection === "string" ? selection : JSON.stringify(selection));
-        }
-
-        const response = await safeFetch(`${this.baseUrl}/autofix/preview`, {
-            method: "POST",
-            body: formData
-        });
-        if (!response.ok) {
-            let errorDetail = response.statusText;
-            try {
-                const errJson = await response.json();
-                errorDetail = errJson.detail || errorDetail;
-            } catch (e) {}
-            throw new Error(errorDetail);
-        }
+        await assertOk(response);
         return await response.json();
     }
 }

@@ -11,6 +11,7 @@ from backend.app.services.docx_parser.style_extractor import (
     get_effective_bold,
     get_effective_italic,
     get_effective_alignment,
+    safe_style_name,
 )
 
 class CaptionInspector:
@@ -101,7 +102,11 @@ class CaptionInspector:
                 prev_lbl = prev_labels[group_key]
                 if prev_idx is not None:
                     if item_idx > prev_idx + 1:
-                        missing = [f"{prefix}{i}" for i in range(prev_idx + 1, item_idx)]
+                        total_gap = item_idx - prev_idx - 1
+                        limit = min(item_idx, prev_idx + 11)
+                        missing = [f"{prefix}{i}" for i in range(prev_idx + 1, limit)]
+                        if total_gap > 10:
+                            missing.append(f"... (+{total_gap - 10})")
                         issues.append(IssueItem(
                             category="CAPTION",
                             severity="ERROR",
@@ -131,7 +136,11 @@ class CaptionInspector:
                         ))
                 elif item_idx > 1:
                     # starts at 2+ instead of 1
-                    missing_start = [f"{prefix}{i}" for i in range(1, item_idx)]
+                    total_gap = item_idx - 1
+                    limit = min(item_idx, 11)
+                    missing_start = [f"{prefix}{i}" for i in range(1, limit)]
+                    if total_gap > 10:
+                        missing_start.append(f"... (+{total_gap - 10})")
                     issues.append(IssueItem(
                         category="CAPTION",
                         severity="ERROR",
@@ -168,7 +177,7 @@ class CaptionInspector:
         for p_idx, p in enumerate(doc.paragraphs, start=1):
             if p_idx in cover_set:
                 continue
-            style_lower = (p.style.name or "").lower() if p.style else ""
+            style_lower = safe_style_name(p, "").lower()
             if style_lower.startswith("heading"):
                 continue
             text_strip = get_visible_text(p._p).strip()
@@ -209,7 +218,7 @@ class CaptionInspector:
                         expected=f"{exp_sz}pt, {'Đậm' if exp_bold else 'Thường'}, {exp_align}",
                         actual="; ".join(mismatches),
                         location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
-                        suggestion=f"Chuẩn hóa định dạng {label} theo cỡ {exp_sz}pt và căn lề {exp_align}.",
+                        suggestion=f"Vào Home → Font / Paragraph: chỉnh cỡ chữ {exp_sz} pt và căn lề {exp_align} cho {label} (hoặc áp dụng lại Style Caption sau khi chuẩn hóa Styles).",
                         fixable=False,
                     ))
                 continue
@@ -231,7 +240,7 @@ class CaptionInspector:
                         expected=f"{rule.note_font_size_pt}pt" + (", In nghiêng" if rule.note_italic else ""),
                         actual="; ".join(note_mismatches),
                         location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
-                        suggestion=f"Định dạng dòng nguồn với cỡ chữ {rule.note_font_size_pt}pt" + (" và in nghiêng." if rule.note_italic else "."),
+                        suggestion=f"Vào Home → Font: chỉnh cỡ chữ {rule.note_font_size_pt} pt" + (" và bật Italic cho dòng nguồn." if rule.note_italic else " cho dòng nguồn."),
                         fixable=False,
                     ))
 
@@ -291,8 +300,8 @@ class CaptionInspector:
                                 severity="WARNING",
                                 code="CAPTION_FIGURE_POSITION_INVALID",
                                 message=f"Tên Hình {figure_idx} đang đặt PHÍA TRÊN hình ('{prev_fig_text.strip()[:60]}'). Quy định yêu cầu đặt PHÍA DƯỚI hình.",
-                                expected="PHÍA DƯỚI hình (BELOW)",
-                                actual="PHÍA TRÊN hình (ABOVE)",
+                                expected="PHÍA DƯỚI hình",
+                                actual="PHÍA TRÊN hình",
                                 location=LocationInfo(paragraph_index=p_running_idx, snippet=prev_fig_text.strip()[:60]),
                                 suggestion="Di chuyển tên hình xuống ngay phía dưới hình.",
                                 fixable=False,
@@ -316,8 +325,8 @@ class CaptionInspector:
                                 severity="WARNING",
                                 code="CAPTION_FIGURE_POSITION_INVALID",
                                 message=f"Tên Hình {figure_idx} đang đặt PHÍA DƯỚI hình ('{next_fig_text.strip()[:60]}'). Quy định yêu cầu đặt PHÍA TRÊN hình.",
-                                expected="PHÍA TRÊN hình (ABOVE)",
-                                actual="PHÍA DƯỚI hình (BELOW)",
+                                expected="PHÍA TRÊN hình",
+                                actual="PHÍA DƯỚI hình",
                                 location=LocationInfo(paragraph_index=p_running_idx, snippet=next_fig_text.strip()[:60]),
                                 suggestion="Di chuyển tên hình lên ngay phía trên hình.",
                                 fixable=False,
@@ -368,8 +377,8 @@ class CaptionInspector:
                             severity="WARNING",
                             code="CAPTION_TABLE_POSITION_INVALID",
                             message=f"Tên Bảng {table_idx} đang đặt ở PHÍA DƯỚI bảng ('{next_text.strip()[:60]}'). Theo quy chuẩn trình bày, tên bảng phải đặt ở PHÍA TRÊN bảng.",
-                            expected="PHÍA TRÊN bảng (ABOVE)",
-                            actual="PHÍA DƯỚI bảng (BELOW)",
+                            expected="PHÍA TRÊN bảng",
+                            actual="PHÍA DƯỚI bảng",
                             location=LocationInfo(table_index=table_idx, snippet=next_text.strip()[:60]),
                             suggestion="Chuyển đoạn văn tên bảng lên phía trên bảng.",
                             fixable=True
@@ -393,8 +402,8 @@ class CaptionInspector:
                             severity="WARNING",
                             code="CAPTION_TABLE_POSITION_INVALID",
                             message=f"Tên Bảng {table_idx} đặt PHÍA TRÊN bảng. Quy định yêu cầu đặt PHÍA DƯỚI.",
-                            expected="PHÍA DƯỚI bảng (BELOW)",
-                            actual="PHÍA TRÊN bảng (ABOVE)",
+                            expected="PHÍA DƯỚI bảng",
+                            actual="PHÍA TRÊN bảng",
                             location=LocationInfo(table_index=table_idx, snippet=prev_text.strip()[:60]),
                             suggestion="Chuyển đoạn văn tên bảng xuống phía dưới bảng.",
                             fixable=True,

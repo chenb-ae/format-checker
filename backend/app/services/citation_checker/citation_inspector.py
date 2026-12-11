@@ -1,6 +1,6 @@
 import re
 import unicodedata
-from typing import List, Set, Dict, Tuple, Optional
+from typing import List, Dict, Tuple, Optional
 from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree
@@ -131,7 +131,7 @@ class CitationInspector:
                     message="Quy chuẩn yêu cầu trích dẫn bằng chú thích chân trang (Footnote) nhưng tài liệu chưa có Footnote nào.",
                     expected="Có chú thích nguồn bằng Footnote trong thân bài",
                     actual="0 Footnote",
-                    suggestion="Sử dụng References -> Insert Footnote trong Word để trích dẫn nguồn theo quy chuẩn.",
+                    suggestion="Vào References → Insert Footnote để trích dẫn nguồn theo quy chuẩn.",
                     fixable=False,
                 ))
             return issues

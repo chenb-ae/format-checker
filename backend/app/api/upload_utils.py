@@ -4,9 +4,10 @@ from io import BytesIO
 from typing import Any, Dict, Optional, Tuple
 
 from fastapi import HTTPException, UploadFile
+from pydantic import ValidationError
 
 from backend.app.schemas.rule_schema import InspectionRuleConfig
-from backend.app.services.preset_service import preset_service
+from backend.app.services.preset_service import PresetNotFoundError, preset_service
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
@@ -14,12 +15,16 @@ MAX_ZIP_ENTRIES = 2000
 CHUNK_SIZE = 1024 * 1024
 
 
+def _reject_json_constant(token: str):
+    raise ValueError(f"Non-standard JSON constant not allowed: {token}")
+
+
 def parse_json_object_form(raw_value: Optional[str], field_name: str) -> Optional[Dict[str, Any]]:
     """parse an optional JSON form field and require a JSON object"""
     if not raw_value:
         return None
     try:
-        parsed = json.loads(raw_value)
+        parsed = json.loads(raw_value, parse_constant=_reject_json_constant)
     except Exception:
         raise HTTPException(
             status_code=400,
@@ -41,12 +46,12 @@ def resolve_preset_config_or_raise(
     overrides_dict = parse_json_object_form(custom_rules, "custom_rules")
     try:
         return preset_service.resolve_config(preset_id, overrides_dict)
-    except ValueError:
+    except PresetNotFoundError:
         raise HTTPException(
             status_code=404,
             detail=f"Không tìm thấy quy chuẩn '{preset_id}'.",
         )
-    except Exception:
+    except (ValidationError, ValueError):
         raise HTTPException(
             status_code=422,
             detail="Thông số cấu hình quy chuẩn không hợp lệ.",

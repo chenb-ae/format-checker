@@ -1,6 +1,5 @@
 import re
 from typing import Optional
-from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from lxml import etree
@@ -11,9 +10,16 @@ _A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _TOC_INDEX_SUFFIX_RE = re.compile(r"(\.{3,}|\t)\s*(?:[ivxlcdm]+|\d+)$", re.IGNORECASE)
 
 
+def safe_style_name(paragraph, default: str = "Normal") -> str:
+    """return paragraph style name or fallback when style or name is missing"""
+    if paragraph is not None and paragraph.style is not None and paragraph.style.name:
+        return paragraph.style.name
+    return default
+
+
 def is_toc_or_index_entry(paragraph, text_strip: Optional[str] = None) -> bool:
     """true if paragraph is a TOC, list of tables/figures, or dot/tab index line"""
-    style_lower = paragraph.style.name.lower() if (paragraph is not None and paragraph.style and paragraph.style.name) else ""
+    style_lower = safe_style_name(paragraph, "").lower()
     if style_lower.startswith(("toc", "table of figures", "list of")) and style_lower != "toc heading":
         return True
     txt = text_strip if text_strip is not None else get_visible_text(paragraph).strip()
@@ -212,13 +218,50 @@ def get_effective_font_size(run, paragraph, doc) -> float:
     return 11.0
 
 
+_STRICT_JC_MAP = {
+    "left": "LEFT",
+    "start": "LEFT",
+    "right": "RIGHT",
+    "end": "RIGHT",
+    "center": "CENTER",
+    "both": "JUSTIFY",
+    "distribute": "JUSTIFY",
+    "justify": "JUSTIFY",
+}
+
+
+def _extract_xml_alignment(ppr_elm) -> Optional[str]:
+    if ppr_elm is None:
+        return None
+    jc = ppr_elm.find(qn("w:jc"))
+    if jc is None:
+        return None
+    val = (jc.get(qn("w:val")) or "").strip().lower()
+    return _STRICT_JC_MAP.get(val)
+
+
+def _safe_pf_alignment(container) -> Optional[WD_ALIGN_PARAGRAPH]:
+    try:
+        return container.paragraph_format.alignment
+    except ValueError:
+        return None
+
+
 def get_effective_alignment(paragraph) -> str:
-    """resolve paragraph alignment through style inheritance, defaulting to LEFT"""
-    align = paragraph.paragraph_format.alignment
+    """resolve paragraph alignment through style inheritance and strict OOXML w:jc"""
+    align = _safe_pf_alignment(paragraph)
+    xml_fallback = _extract_xml_alignment(paragraph._p.pPr) if align is None else None
+    if xml_fallback:
+        return xml_fallback
+
     if align is None and paragraph.style:
         curr = paragraph.style
         while curr and align is None:
-            align = curr.paragraph_format.alignment
+            align = _safe_pf_alignment(curr)
+            if align is None:
+                xml_style = _extract_xml_alignment(curr._element.find(qn("w:pPr")))
+                if xml_style:
+                    return xml_style
             curr = curr.base_style
 
     if align == WD_ALIGN_PARAGRAPH.JUSTIFY:

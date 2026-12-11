@@ -1,6 +1,4 @@
-from io import BytesIO
-from typing import BinaryIO, Union, List, Dict, Tuple, Optional, Set
-from pathlib import Path
+from typing import List, Dict, Tuple, Optional, Set
 
 from docx import Document
 from docx.shared import Pt
@@ -8,6 +6,7 @@ from docx.enum.text import WD_COLOR_INDEX
 
 from backend.app.models.report_models import InspectionReport, IssueItem
 from backend.app.services.docx_parser.structure_extractor import StructureExtractor, DocumentStructure
+from backend.app.services.word_terms import localize_word_terms, normalize_word_term_lang
 
 
 CATEGORY_VN = {
@@ -36,18 +35,28 @@ class DocAnnotator:
         return [marker]
 
     @staticmethod
-    def _format_comment_block(issues: List[IssueItem]) -> str:
+    def _format_comment_block(issues: List[IssueItem], word_term_lang: str = "vi") -> str:
+        term_lang = normalize_word_term_lang(word_term_lang)
         lines: List[str] = []
         multi = len(issues) > 1
         for i, iss in enumerate(issues, start=1):
             icon = "❌ Lỗi" if iss.severity == "ERROR" else "⚠️ Cảnh báo"
-            cat_label = CATEGORY_VN.get(iss.category, iss.category)
+            if iss.category == "HEADING":
+                cat_label = "Đề mục / Kiểu" if term_lang == "vi" else "Đề mục / Styles"
+            else:
+                cat_label = CATEGORY_VN.get(iss.category, iss.category)
             prefix = f"{i}. " if multi else ""
-            block = f"{prefix}[{icon} • {cat_label}] {iss.message}"
-            if iss.expected or iss.actual:
-                block += f"\n   • Quy định: {iss.expected or '—'} | Thực tế: {iss.actual or '—'}"
+            msg = localize_word_terms(iss.message, term_lang)
+            block = f"{prefix}[{icon} • {cat_label}] {msg}"
+            if iss.expected is not None or iss.actual is not None:
+                exp_raw = str(iss.expected) if iss.expected not in (None, "") else ""
+                act_raw = str(iss.actual) if iss.actual not in (None, "") else ""
+                exp = localize_word_terms(exp_raw, term_lang) if exp_raw else "—"
+                act = localize_word_terms(act_raw, term_lang) if act_raw else "—"
+                block += f"\n   • Quy định: {exp} | Thực tế: {act}"
             if iss.suggestion:
-                block += f"\n   • Gợi ý: {iss.suggestion}"
+                sug = localize_word_terms(iss.suggestion, term_lang)
+                block += f"\n   • Gợi ý: {sug}"
             lines.append(block)
         return "\n".join(lines)
 
@@ -70,6 +79,7 @@ class DocAnnotator:
         report: InspectionReport,
         exclude_categories: Optional[Set[str]] = None,
         doc_struct: Optional[DocumentStructure] = None,
+        word_term_lang: str = "vi",
     ) -> Document:
         issues = report.issues or []
         if exclude_categories:
@@ -142,7 +152,7 @@ class DocAnnotator:
                 if r.text.strip():
                     r.font.highlight_color = highlight_val
 
-            comment_body = cls._format_comment_block(p_issues)
+            comment_body = cls._format_comment_block(p_issues, word_term_lang=word_term_lang)
             doc.add_comment(
                 runs=anchor_runs,
                 text=comment_body,
@@ -151,20 +161,6 @@ class DocAnnotator:
             )
 
         return doc
-
-    @classmethod
-    def annotate_document(
-        cls,
-        doc_source: Union[str, Path, BinaryIO],
-        report: InspectionReport,
-        exclude_categories: Optional[Set[str]] = None,
-    ) -> BytesIO:
-        doc = Document(doc_source)
-        cls.annotate_loaded_document(doc, report, exclude_categories=exclude_categories)
-        output_stream = BytesIO()
-        doc.save(output_stream)
-        output_stream.seek(0)
-        return output_stream
 
 
 doc_annotator = DocAnnotator()

@@ -19,7 +19,6 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.app.api.presets_router import router as presets_router
 from backend.app.api.inspect_router import router as inspect_router
-from backend.app.api.autofix_router import router as autofix_router
 from backend.app.api.export_router import router as export_router
 from backend.app.api.citation_verification_router import router as citation_router
 
@@ -52,7 +51,6 @@ app.add_middleware(
 
 app.include_router(presets_router, prefix="/api/v1")
 app.include_router(inspect_router, prefix="/api/v1")
-app.include_router(autofix_router, prefix="/api/v1")
 app.include_router(export_router, prefix="/api/v1")
 app.include_router(citation_router, prefix="/api/v1")
 

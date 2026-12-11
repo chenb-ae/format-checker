@@ -7,6 +7,10 @@ from backend.app.schemas.rule_schema import InspectionRuleConfig
 logger = logging.getLogger(__name__)
 PRESETS_DIR = Path(__file__).resolve().parent.parent / "presets"
 
+
+class PresetNotFoundError(LookupError):
+    """raised when a requested preset_id does not exist"""
+
 class PresetService:
     """load, retrieve, and merge inspection rule presets"""
 
@@ -37,10 +41,12 @@ class PresetService:
                 "description": p.description,
                 "faculty": p.faculty,
                 "paper_size": p.paper_size,
+                "orientation": p.orientation,
                 "citation_style": p.citation.style,
                 "page_margin": p.page_margin.model_dump(),
                 "body_text": p.body_text.model_dump(),
-                "headings": [h.model_dump() for h in p.headings]
+                "headings": [h.model_dump() for h in p.headings],
+                "caption": p.caption.model_dump()
             }
             for p in self._presets.values()
         ]
@@ -60,7 +66,7 @@ class PresetService:
     def resolve_config(self, preset_id: str, overrides: Optional[Dict[str, Any]] = None) -> InspectionRuleConfig:
         base_preset = self.get_preset(preset_id)
         if not base_preset:
-            raise ValueError(f"Preset configuration not found: {preset_id}")
+            raise PresetNotFoundError(f"Preset configuration not found: {preset_id}")
 
         if not overrides:
             return base_preset

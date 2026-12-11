@@ -8,6 +8,7 @@ from docx import Document
 from fastapi.concurrency import run_in_threadpool
 
 from backend.app.models.report_models import (
+    MAX_REFERENCES_PER_REQUEST,
     VerifiedSourceItem,
     CitationVerificationReport
 )
@@ -150,6 +151,22 @@ class CitationSourceVerifier:
             logger.warning("OpenAlex lookup failed: %s", exc)
         return None
 
+    @staticmethod
+    def _extract_matched_year(matched_item: Dict[str, Any]) -> Optional[int]:
+        issued = matched_item.get("issued")
+        if not isinstance(issued, dict):
+            return None
+        date_parts = issued.get("date-parts")
+        if not isinstance(date_parts, list) or not date_parts:
+            return None
+        first_part = date_parts[0]
+        if not isinstance(first_part, list) or not first_part or first_part[0] is None:
+            return None
+        try:
+            return int(first_part[0])
+        except (TypeError, ValueError):
+            return None
+
     async def verify_single_citation(
         self,
         client: httpx.AsyncClient,
@@ -160,36 +177,19 @@ class CitationSourceVerifier:
         """verify one bibliography entry via Crossref and OpenAlex"""
         sem = semaphore or asyncio.Semaphore(self.max_concurrency)
         async with sem:
-            clean_text = self.clean_citation_text(raw_text)
-            ref_doi = self.extract_doi(clean_text)
-            ref_year = self.extract_year(clean_text)
+            try:
+                clean_text = self.clean_citation_text(raw_text)
+                ref_doi = self.extract_doi(clean_text)
+                ref_year = self.extract_year(clean_text)
 
-            matched_item = None
+                matched_item = None
 
-            # exact DOI lookup first
-            if ref_doi:
-                matched_item = await self._query_crossref_doi(client, ref_doi)
+                # exact DOI lookup first
+                if ref_doi:
+                    matched_item = await self._query_crossref_doi(client, ref_doi)
 
-            # skip fuzzy matching for local legal docs or theses without DOI to avoid false flags
-            if not matched_item and not ref_doi and self.is_local_or_legal_doc(clean_text):
-                return VerifiedSourceItem(
-                    index=index,
-                    raw_text=raw_text,
-                    status="LOCAL_OR_UNINDEXED",
-                    confidence=0.5,
-                    remarks=["Tài liệu văn bản pháp quy hoặc nguồn nội bộ tiếng Việt, không thuộc danh mục DOI quốc tế."]
-                )
-
-            # fallback: Crossref bibliographic query
-            if not matched_item:
-                matched_item = await self._query_crossref_bibliographic(client, clean_text)
-
-            # fallback: OpenAlex
-            if not matched_item:
-                matched_item = await self._query_openalex(client, clean_text)
-
-            if not matched_item:
-                if self.is_local_or_legal_doc(clean_text):
+                # skip fuzzy matching for local legal docs or theses without DOI to avoid false flags
+                if not matched_item and not ref_doi and self.is_local_or_legal_doc(clean_text):
                     return VerifiedSourceItem(
                         index=index,
                         raw_text=raw_text,
@@ -197,91 +197,124 @@ class CitationSourceVerifier:
                         confidence=0.5,
                         remarks=["Tài liệu văn bản pháp quy hoặc nguồn nội bộ tiếng Việt, không thuộc danh mục DOI quốc tế."]
                     )
+
+                # fallback: Crossref bibliographic query
+                if not matched_item:
+                    matched_item = await self._query_crossref_bibliographic(client, clean_text)
+
+                # fallback: OpenAlex
+                if not matched_item:
+                    matched_item = await self._query_openalex(client, clean_text)
+
+                if not matched_item:
+                    if self.is_local_or_legal_doc(clean_text):
+                        return VerifiedSourceItem(
+                            index=index,
+                            raw_text=raw_text,
+                            status="LOCAL_OR_UNINDEXED",
+                            confidence=0.5,
+                            remarks=["Tài liệu văn bản pháp quy hoặc nguồn nội bộ tiếng Việt, không thuộc danh mục DOI quốc tế."]
+                        )
+                    return VerifiedSourceItem(
+                        index=index,
+                        raw_text=raw_text,
+                        status="NOT_FOUND",
+                        confidence=0.0,
+                        remarks=["Không tìm thấy bài báo nào khớp trên Crossref và OpenAlex. Cần kiểm tra lại tính xác thực của nguồn."]
+                    )
+
+                raw_titles = matched_item.get("title")
+                title_list = raw_titles if isinstance(raw_titles, list) else ([raw_titles] if isinstance(raw_titles, str) else [])
+                matched_title = str(title_list[0]) if title_list and title_list[0] else ""
+
+                raw_authors = matched_item.get("author")
+                author_objs = raw_authors if isinstance(raw_authors, list) else []
+                authors = [
+                    a.get("family") or a.get("name") or ""
+                    for a in author_objs
+                    if isinstance(a, dict)
+                ]
+                authors = [a for a in authors if a]
+
+                matched_year = self._extract_matched_year(matched_item)
+
+                raw_venues = matched_item.get("container-title")
+                venues = raw_venues if isinstance(raw_venues, list) else ([raw_venues] if isinstance(raw_venues, str) else [])
+                matched_venue = str(venues[0]) if venues and venues[0] else None
+
+                doi = matched_item.get("DOI")
+                doi_url = f"https://doi.org/{doi}" if doi else None
+
+                containment = self.calculate_title_containment(clean_text, matched_title)
+                author_matched = self.check_author_presence(clean_text, authors)
+
+                remarks = []
+
+                if ref_doi and ref_doi.lower() == (doi or "").lower():
+                    status = "VERIFIED"
+                    confidence = 1.0
+                    remarks.append("Xác thực tuyệt đối thông qua mã DOI chuẩn quốc tế.")
+                elif containment >= 0.60:
+                    author_bonus = 0.3 if author_matched else 0.0
+                    confidence = min(round(0.7 * containment + author_bonus, 2), 1.0)
+
+                    if ref_year and matched_year and abs(ref_year - matched_year) > 2:
+                        status = "SUSPICIOUS"
+                        remarks.append(f"Tiêu đề khớp nhưng năm xuất bản lệch: bài viết ghi {ref_year}, thực tế xuất bản {matched_year}.")
+                    else:
+                        status = "VERIFIED"
+                        remarks.append("Xác thực thành công tiêu đề và thông tin bài báo trên cơ sở dữ liệu học thuật.")
+                elif containment >= 0.30:
+                    if self.is_local_or_legal_doc(clean_text):
+                        status = "LOCAL_OR_UNINDEXED"
+                        confidence = 0.4
+                        remarks.append("Tài liệu quy phạm hoặc giáo trình nội bộ chưa được định danh quốc tế.")
+                    else:
+                        status = "SUSPICIOUS"
+                        confidence = round(containment, 2)
+                        remarks.append("Tìm thấy tài liệu có tiêu đề gần giống nhưng chưa trùng khớp hoàn toàn.")
+                else:
+                    if self.is_local_or_legal_doc(clean_text):
+                        status = "LOCAL_OR_UNINDEXED"
+                        confidence = 0.4
+                        remarks.append("Tài liệu quy phạm hoặc giáo trình nội bộ chưa được định danh quốc tế.")
+                    else:
+                        status = "NOT_FOUND"
+                        confidence = round(containment, 2)
+                        remarks.append("Không tìm thấy ấn phẩm khoa học chính thống nào khớp với nguồn trích dẫn này.")
+
                 return VerifiedSourceItem(
                     index=index,
                     raw_text=raw_text,
-                    status="NOT_FOUND",
+                    status=status,
+                    confidence=confidence,
+                    matched_title=matched_title or None,
+                    matched_authors=authors[:5],
+                    matched_year=matched_year,
+                    matched_venue=matched_venue or None,
+                    doi=doi,
+                    doi_url=doi_url,
+                    remarks=remarks
+                )
+            except Exception as exc:
+                logger.warning("Citation verification failed for item #%s: %s", index, exc)
+                return VerifiedSourceItem(
+                    index=index,
+                    raw_text=raw_text,
+                    status="ERROR",
                     confidence=0.0,
-                    remarks=["Không tìm thấy bài báo nào khớp trên Crossref và OpenAlex. Cần kiểm tra lại tính xác thực của nguồn."]
+                    remarks=["Lỗi khi đối chiếu nguồn trích dẫn này với cơ sở dữ liệu học thuật."]
                 )
 
-            title_list = matched_item.get("title", [])
-            matched_title = title_list[0] if title_list else ""
-            
-            author_objs = matched_item.get("author", [])
-            authors = [
-                a.get("family") or a.get("name") or ""
-                for a in author_objs
-                if isinstance(a, dict)
-            ]
-            authors = [a for a in authors if a]
-
-            date_parts = matched_item.get("issued", {}).get("date-parts", [[None]])[0]
-            matched_year = date_parts[0] if date_parts and date_parts[0] else None
-
-            venues = matched_item.get("container-title", [])
-            matched_venue = venues[0] if venues else None
-
-            doi = matched_item.get("DOI")
-            doi_url = f"https://doi.org/{doi}" if doi else None
-
-            containment = self.calculate_title_containment(clean_text, matched_title)
-            author_matched = self.check_author_presence(clean_text, authors)
-
-            remarks = []
-            
-            if ref_doi and ref_doi.lower() == (doi or "").lower():
-                status = "VERIFIED"
-                confidence = 1.0
-                remarks.append("Xác thực tuyệt đối thông qua mã DOI chuẩn quốc tế.")
-            elif containment >= 0.60:
-                author_bonus = 0.3 if author_matched else 0.0
-                confidence = min(round(0.7 * containment + author_bonus, 2), 1.0)
-                
-                if ref_year and matched_year and abs(ref_year - matched_year) > 2:
-                    status = "SUSPICIOUS"
-                    remarks.append(f"Tiêu đề khớp nhưng năm xuất bản lệch: bài viết ghi {ref_year}, thực tế xuất bản {matched_year}.")
-                else:
-                    status = "VERIFIED"
-                    remarks.append("Xác thực thành công tiêu đề và thông tin bài báo trên cơ sở dữ liệu học thuật.")
-            elif containment >= 0.30:
-                if self.is_local_or_legal_doc(clean_text):
-                    status = "LOCAL_OR_UNINDEXED"
-                    confidence = 0.4
-                    remarks.append("Tài liệu quy phạm hoặc giáo trình nội bộ chưa được định danh quốc tế.")
-                else:
-                    status = "SUSPICIOUS"
-                    confidence = round(containment, 2)
-                    remarks.append("Tìm thấy tài liệu có tiêu đề gần giống nhưng chưa trùng khớp hoàn toàn.")
-            else:
-                if self.is_local_or_legal_doc(clean_text):
-                    status = "LOCAL_OR_UNINDEXED"
-                    confidence = 0.4
-                    remarks.append("Tài liệu quy phạm hoặc giáo trình nội bộ chưa được định danh quốc tế.")
-                else:
-                    status = "NOT_FOUND"
-                    confidence = round(containment, 2)
-                    remarks.append("Không tìm thấy ấn phẩm khoa học chính thống nào khớp với nguồn trích dẫn này.")
-
-            return VerifiedSourceItem(
-                index=index,
-                raw_text=raw_text,
-                status=status,
-                confidence=confidence,
-                matched_title=matched_title or None,
-                matched_authors=authors[:5],
-                matched_year=matched_year,
-                matched_venue=matched_venue or None,
-                doi=doi,
-                doi_url=doi_url,
-                remarks=remarks
-            )
-
     async def verify_citations(self, references: List[str]) -> CitationVerificationReport:
+        bounded_refs = references[:MAX_REFERENCES_PER_REQUEST]
+        if len(references) > MAX_REFERENCES_PER_REQUEST:
+            logger.warning("Citation batch exceeded %s entries; truncating", MAX_REFERENCES_PER_REQUEST)
+
         semaphore = asyncio.Semaphore(self.max_concurrency)
         tasks = []
         async with httpx.AsyncClient(timeout=8.0) as client:
-            for idx, ref in enumerate(references, start=1):
+            for idx, ref in enumerate(bounded_refs, start=1):
                 tasks.append(self.verify_single_citation(client, idx, ref, semaphore=semaphore))
             items = await asyncio.gather(*tasks)
 
@@ -322,6 +355,9 @@ class CitationSourceVerifier:
                 continue
             clean_after = STRIP_PREFIX_RE.sub("", t).strip()
             if re.match(r"^(PHỤ\s+LỤC|APPENDI(?:X|CES))\b", clean_after, re.IGNORECASE):
+                break
+            if len(references) >= MAX_REFERENCES_PER_REQUEST:
+                logger.warning("Bibliography entries exceeded %s; truncating", MAX_REFERENCES_PER_REQUEST)
                 break
             references.append(t)
 

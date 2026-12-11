@@ -21,21 +21,19 @@ env/
 !.env.example
 
 # Node modules & local CLI caches
-node_modules/
 .vercel/
 .gcloud/
 
-# Development local session storage (isolated from deployment)
+# Development local session storage
 local_sessions/
 
 # Generated test outputs, scratch scripts & unrelated local artifacts
 test_generators/
 tests/
 project_plan/
-scratch/
-extracted_dinhdang.txt
 DinhDang/
 test_val.docx
+run.bat
 Report.docx
 SRS.docx
 ~$*.docx

@@ -24,12 +24,12 @@ async function renderHistoryScreen() {
 
         if (items.length === 0) {
             container.innerHTML = `
-                <div class="text-center py-16 bg-white dark:bg-[#121215] rounded-xl border border-slate-200 dark:border-[#27272A] p-8 shadow-xs">
-                    <div class="w-12 h-12 mx-auto mb-3 rounded-full bg-slate-100 dark:bg-[#18181B] border border-transparent dark:border-[#27272A] flex items-center justify-center text-slate-400 dark:text-[#A1A1AA]">
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                <div class="text-center py-16 card rounded-xl p-8 shadow-xs">
+                    <div class="icon-tile w-12 h-12 mx-auto mb-3 rounded-full flex items-center justify-center">
+                        <svg class="icon w-6 h-6" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-doc-text"/></svg>
                     </div>
-                    <h3 class="text-sm font-bold text-slate-800 dark:text-[#FAFAFA] mb-1">${isEn ? "No inspection history saved yet" : "Chưa có lịch sử kiểm tra nào"}</h3>
-                    <p class="text-xs text-slate-400 dark:text-[#71717A] mb-4">${isEn ? "Uploaded documents will be automatically saved here for quick review." : "Các tài liệu sau khi kiểm tra sẽ tự động được lưu lại tại đây."}</p>
+                    <h3 class="text-sm font-bold text-heading mb-1">${isEn ? "No inspection history saved yet" : "Chưa có lịch sử kiểm tra nào"}</h3>
+                    <p class="text-xs text-subtle mb-4">${isEn ? "Uploaded documents will be automatically saved here for quick review." : "Các tài liệu sau khi kiểm tra sẽ tự động được lưu lại tại đây."}</p>
                     <button type="button" id="btnHistoryEmptyUpload" class="btn btn-primary cursor-pointer">${isEn ? "Upload document to inspect" : "Tải tài liệu lên kiểm tra"}</button>
                 </div>
             `;
@@ -53,29 +53,29 @@ async function renderHistoryScreen() {
             card.innerHTML = `
                 <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2.5 mb-1.5">
-                        <svg class="w-5 h-5 text-sky-600 dark:text-[#60A5FA] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
-                        <h4 class="font-bold text-sm text-slate-900 dark:text-[#FAFAFA] truncate" title="${escapeHtml(item.fileName)}">${escapeHtml(item.fileName)}</h4>
+                        <svg class="icon w-5 h-5 text-link" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-file"/></svg>
+                        <h4 class="font-bold text-sm text-heading truncate" title="${escapeHtml(item.fileName)}">${escapeHtml(item.fileName)}</h4>
                         ${statusBadge}
                     </div>
-                    <div class="text-xs text-slate-500 dark:text-[#71717A] flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <div class="text-xs text-subtle flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span>${dateStr}</span>
                         <span>•</span>
                         <span>${formatFileSize(item.fileSize)}</span>
                         <span>•</span>
-                        <span class="text-sky-600 dark:text-[#A1A1AA] font-medium">${escapeHtml(resolvePresetDisplayName(item.presetId))}</span>
+                        <span class="text-muted font-medium">${escapeHtml(resolvePresetDisplayName(item.presetId))}</span>
                     </div>
                 </div>
-                <div class="flex items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-[#27272A]">
-                    <button class="btn-review btn btn-primary flex items-center gap-1 cursor-pointer">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                <div class="flex items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-theme">
+                    <button type="button" class="btn-review btn btn-primary gap-1">
+                        <svg class="icon w-3.5 h-3.5" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-eye"/></svg>
                         <span>${isEn ? "Review" : "Xem lại"}</span>
                     </button>
-                    <button class="btn-download-original btn flex items-center gap-1 cursor-pointer" title="${isEn ? "Download Original File" : "Tải file Word gốc"}">
-                        <svg class="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                    <button type="button" class="btn-download-original btn gap-1" title="${isEn ? "Download Original File" : "Tải file Word gốc"}">
+                        <svg class="icon w-3.5 h-3.5 text-link" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-download"/></svg>
                         <span>${isEn ? "Download Original" : "Tải file gốc"}</span>
                     </button>
-                    <button class="btn-delete btn hover:text-rose-600 hover:border-rose-300 dark:hover:border-rose-800 flex items-center gap-1 cursor-pointer">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                    <button type="button" class="btn-delete btn btn-danger gap-1">
+                        <svg class="icon w-3.5 h-3.5" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-trash"/></svg>
                         <span>${isEn ? "Delete" : "Xóa"}</span>
                     </button>
                 </div>
@@ -110,7 +110,6 @@ async function renderHistoryScreen() {
                             fileSize: 0,
                             originalBlob: null,
                             report: null,
-                            fixedBlob: null,
                             presetId: null,
                             presetName: null
                         };
@@ -127,14 +126,6 @@ async function renderHistoryScreen() {
     }
 }
 
-function openHistoryModal() {
-    showScreen("history");
-}
-
-function closeHistoryModal() {
-    // legacy modal support
-}
-
 async function handleClearAllHistory() {
     const isEn = window.i18n && window.i18n.getLanguage() === "en";
     const msg = isEn ? "Are you sure you want to clear all inspection history in this browser?" : "Bạn có chắc chắn muốn xóa toàn bộ lịch sử kiểm tra trong trình duyệt không?";
@@ -149,7 +140,6 @@ async function handleClearAllHistory() {
             fileSize: 0,
             originalBlob: null,
             report: null,
-            fixedBlob: null,
             presetId: null,
             presetName: null
         };
@@ -158,16 +148,65 @@ async function handleClearAllHistory() {
     }
 }
 
+function renderWelcomeRecentSection(summaries) {
+    const recentSection = document.getElementById("welcomeRecentSection");
+    const recentList = document.getElementById("welcomeRecentList");
+    if (!recentSection || !recentList) return;
+
+    const recentItems = Array.isArray(summaries) ? summaries.slice(0, 3) : [];
+    if (recentItems.length === 0) {
+        recentSection.classList.add("hidden");
+        recentList.innerHTML = "";
+        return;
+    }
+
+    const isEn = window.i18n && window.i18n.getLanguage() === "en";
+    const viewAllBtn = document.getElementById("btnWelcomeViewAllHistory");
+    if (viewAllBtn) {
+        const baseLbl = window.i18n ? window.i18n.t("welcomeRecentViewAll", isEn ? "View all" : "Xem tất cả") : (isEn ? "View all" : "Xem tất cả");
+        viewAllBtn.textContent = `${baseLbl} (${summaries.length})`;
+    }
+
+    recentList.innerHTML = "";
+    recentItems.forEach((item) => {
+        const rowBtn = document.createElement("button");
+        rowBtn.type = "button";
+        rowBtn.className = "recent-doc-btn";
+        const presetLbl = item.presetName || resolvePresetDisplayName(item.presetId);
+        const statusHtml = item.passed
+            ? `<span class="px-2 py-0.5 rounded text-[10px] font-semibold badge-soft-success shrink-0">${isEn ? "PASSED" : "ĐẠT CHUẨN"}</span>`
+            : `<span class="px-2 py-0.5 rounded text-[10px] font-semibold badge-soft-error shrink-0">${item.totalErrors} ${isEn ? "errors" : "lỗi"}</span>`;
+
+        rowBtn.innerHTML = `
+            <div class="min-w-0 flex items-center gap-2.5">
+                <svg class="icon text-link" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-file"/></svg>
+                <div class="min-w-0">
+                    <div class="text-xs font-bold text-heading truncate">${escapeHtml(item.fileName)}</div>
+                    <div class="text-[11px] text-subtle truncate">${escapeHtml(presetLbl)} • ${formatFileSize(item.fileSize)}</div>
+                </div>
+            </div>
+            ${statusHtml}
+        `;
+        rowBtn.addEventListener("click", async () => {
+            if (!window.inspectionDB) return;
+            const fullRecord = await window.inspectionDB.getInspection(item.id);
+            if (fullRecord) {
+                citationVerificationCache = null;
+                currentInspection = fullRecord;
+                displayInspectionResults(fullRecord);
+            }
+        });
+        recentList.appendChild(rowBtn);
+    });
+
+    recentSection.classList.remove("hidden");
+}
+
 async function updateHistoryCountBadge() {
     if (!window.inspectionDB) return;
     try {
         const summaries = await window.inspectionDB.getAllSummaries();
         const count = summaries.length;
-        const badge = document.getElementById("historyCountBadge");
-        if (badge) {
-            badge.textContent = count;
-            badge.classList.toggle("hidden", count === 0);
-        }
         const navBadge = document.getElementById("navHistoryBadge");
         if (navBadge) {
             navBadge.textContent = count;
@@ -177,6 +216,8 @@ async function updateHistoryCountBadge() {
         if (drawerBadge) {
             drawerBadge.textContent = count;
         }
+
+        renderWelcomeRecentSection(summaries);
 
         if (window.inspectionDB.getStorageUsage) {
             const usage = await window.inspectionDB.getStorageUsage();
@@ -188,10 +229,6 @@ async function updateHistoryCountBadge() {
             if (bar) {
                 const pct = Math.min(100, Math.max(2, (usage.bytes / (50 * 1024 * 1024)) * 100));
                 bar.style.width = `${pct}%`;
-            }
-            const historyStorageText = document.getElementById("historyStorageUsageText");
-            if (historyStorageText) {
-                historyStorageText.textContent = usage.formatted;
             }
         }
     } catch (e) {}

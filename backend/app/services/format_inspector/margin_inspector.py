@@ -39,7 +39,7 @@ class MarginInspector:
                         expected=expected_orient,
                         actual=actual_orient,
                         location=LocationInfo(section_index=idx),
-                        suggestion=f"Vào tab Bố cục (Layout) -> Orientation -> Chọn {expected_orient.title()}.",
+                        suggestion=f"Vào Layout → Orientation: chọn {expected_orient.title()}.",
                         fixable=False,
                     ))
 
@@ -55,7 +55,7 @@ class MarginInspector:
                             expected=f"{expected_paper} ({exp_short}x{exp_long} cm)",
                             actual=f"{w_cm}x{h_cm} cm",
                             location=LocationInfo(section_index=idx),
-                            suggestion=f"Vào tab Bố cục (Layout) -> Size -> Chọn khổ giấy {expected_paper}.",
+                            suggestion=f"Vào Layout → Size: chọn {expected_paper}.",
                             fixable=False,
                         ))
 
@@ -80,7 +80,7 @@ class MarginInspector:
                     expected=f"{rule.left_cm} cm (±{rule.tolerance_cm}cm)",
                     actual=f"{left_cm} cm",
                     location=LocationInfo(section_index=idx),
-                    suggestion=f"Vào tab Bố cục (Layout) -> Căn lề -> Tùy chỉnh lề -> Chỉnh Lề Trái thành {rule.left_cm} cm."
+                    suggestion=f"Vào Layout → Margins → Custom Margins: đặt Lề Trái thành {rule.left_cm} cm."
                 ))
 
             if abs(right_cm - rule.right_cm) > rule.tolerance_cm:
@@ -92,7 +92,7 @@ class MarginInspector:
                     expected=f"{rule.right_cm} cm (±{rule.tolerance_cm}cm)",
                     actual=f"{right_cm} cm",
                     location=LocationInfo(section_index=idx),
-                    suggestion=f"Vào tab Bố cục (Layout) -> Căn lề -> Tùy chỉnh lề -> Chỉnh Lề Phải thành {rule.right_cm} cm."
+                    suggestion=f"Vào Layout → Margins → Custom Margins: đặt Lề Phải thành {rule.right_cm} cm."
                 ))
 
             if abs(top_cm - rule.top_cm) > rule.tolerance_cm:
@@ -104,7 +104,7 @@ class MarginInspector:
                     expected=f"{rule.top_cm} cm (±{rule.tolerance_cm}cm)",
                     actual=f"{top_cm} cm",
                     location=LocationInfo(section_index=idx),
-                    suggestion=f"Vào tab Bố cục (Layout) -> Căn lề -> Tùy chỉnh lề -> Chỉnh Lề Trên thành {rule.top_cm} cm."
+                    suggestion=f"Vào Layout → Margins → Custom Margins: đặt Lề Trên thành {rule.top_cm} cm."
                 ))
 
             if abs(bottom_cm - rule.bottom_cm) > rule.tolerance_cm:
@@ -116,7 +116,7 @@ class MarginInspector:
                     expected=f"{rule.bottom_cm} cm (±{rule.tolerance_cm}cm)",
                     actual=f"{bottom_cm} cm",
                     location=LocationInfo(section_index=idx),
-                    suggestion=f"Vào tab Bố cục (Layout) -> Căn lề -> Tùy chỉnh lề -> Chỉnh Lề Dưới thành {rule.bottom_cm} cm."
+                    suggestion=f"Vào Layout → Margins → Custom Margins: đặt Lề Dưới thành {rule.bottom_cm} cm."
                 ))
 
         return issues

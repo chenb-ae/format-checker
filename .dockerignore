@@ -1,4 +1,4 @@
-# Frontend application & Vercel config (deployed separately on Vercel)
+# Frontend application & Vercel config (Vercel)
 frontend/
 vercel.json
 .vercel/
@@ -35,8 +35,6 @@ tests/
 project_plan/
 TaiLieuMau/
 DinhDang/
-scratch/
-extracted_dinhdang.txt
 SRS.docx
 test_val.docx
 *.docx

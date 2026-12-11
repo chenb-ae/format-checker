@@ -49,22 +49,17 @@ function applyThemeMode(mode) {
 
 function updateThemeSelectionUI(mode) {
     document.querySelectorAll(".theme-choice-btn").forEach((btn) => {
-        const val = btn.dataset.themeVal;
-        if (val === mode) {
-            btn.className = "theme-choice-btn active py-2 px-2 border rounded-md text-center font-bold bg-sky-600 text-white border-sky-600 shadow-xs";
-        } else {
-            btn.className = "theme-choice-btn py-2 px-2 border rounded-md text-center font-medium bg-white dark:bg-[#18181B] text-slate-700 dark:text-[#A1A1AA] border-slate-200 dark:border-[#27272A] hover:bg-slate-50 dark:hover:bg-[#202024]";
-        }
+        btn.classList.toggle("active", btn.dataset.themeVal === mode);
     });
 
     const activeLang = window.i18n ? window.i18n.getLanguage() : "vi";
     document.querySelectorAll(".lang-choice-btn").forEach((btn) => {
-        const val = btn.dataset.langVal;
-        if (val === activeLang) {
-            btn.className = "lang-choice-btn active py-2 px-3 border rounded-md text-center font-bold bg-sky-600 text-white border-sky-600 shadow-xs flex items-center justify-center gap-1.5";
-        } else {
-            btn.className = "lang-choice-btn py-2 px-3 border rounded-md text-center font-medium bg-white dark:bg-[#18181B] text-slate-700 dark:text-[#A1A1AA] border-slate-200 dark:border-[#27272A] hover:bg-slate-50 dark:hover:bg-[#202024] flex items-center justify-center gap-1.5";
-        }
+        btn.classList.toggle("active", btn.dataset.langVal === activeLang);
+    });
+
+    const activeTermLang = window.i18n ? window.i18n.getWordTermLang() : activeLang;
+    document.querySelectorAll(".word-term-choice-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.wordTermVal === activeTermLang);
     });
 }
 

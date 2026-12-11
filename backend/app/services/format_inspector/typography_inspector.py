@@ -13,7 +13,8 @@ from backend.app.services.docx_parser.style_extractor import (
     get_effective_spacing_after,
     get_effective_first_line_indent,
     get_visible_text,
-    is_toc_or_index_entry
+    is_toc_or_index_entry,
+    safe_style_name
 )
 
 class TypographyInspector:
@@ -35,8 +36,8 @@ class TypographyInspector:
         if in_bibliography:
             return True
             
-        if p is not None and p.style and p.style.name:
-            style_name = p.style.name.lower()
+        if p is not None:
+            style_name = safe_style_name(p, "").lower()
             if any(k in style_name for k in ["heading", "title", "subtitle", "caption", "toc", "table of figures", "list of", "header", "footer"]):
                 return True
 
@@ -126,7 +127,7 @@ class TypographyInspector:
                             expected=expected_align,
                             actual=align,
                             location=LocationInfo(paragraph_index=idx, snippet=snippet),
-                            suggestion=f"Chọn đoạn văn và chỉnh căn lề thành {expected_align}."
+                            suggestion=f"Vào Home → Paragraph → Alignment: chọn {expected_align} (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
                         ))
 
                     sb = get_effective_spacing_before(p)
@@ -139,7 +140,7 @@ class TypographyInspector:
                             expected=f"{rule.space_before_pt} pt (±{rule.spacing_tolerance_pt}pt)",
                             actual=f"{sb} pt",
                             location=LocationInfo(paragraph_index=idx, snippet=snippet),
-                            suggestion=f"Chỉnh Spacing Before thành {rule.space_before_pt} pt."
+                            suggestion=f"Vào Home → Paragraph → Spacing Before: đặt {rule.space_before_pt} pt (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
                         ))
 
                     sa = get_effective_spacing_after(p)
@@ -152,7 +153,7 @@ class TypographyInspector:
                             expected=f"{rule.space_after_pt} pt (±{rule.spacing_tolerance_pt}pt)",
                             actual=f"{sa} pt",
                             location=LocationInfo(paragraph_index=idx, snippet=snippet),
-                            suggestion=f"Chỉnh Spacing After thành {rule.space_after_pt} pt."
+                            suggestion=f"Vào Home → Paragraph → Spacing After: đặt {rule.space_after_pt} pt (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
                         ))
 
                     if rule.first_line_indent_cm > 0:
@@ -166,7 +167,7 @@ class TypographyInspector:
                                 expected=f"{rule.first_line_indent_cm} cm (±{rule.indent_tolerance_cm}cm)",
                                 actual=f"{fli} cm",
                                 location=LocationInfo(paragraph_index=idx, snippet=snippet),
-                                suggestion=f"Đặt First Line Indent thành {rule.first_line_indent_cm} cm."
+                                suggestion=f"Vào Home → Paragraph → First Line Indent: đặt {rule.first_line_indent_cm} cm (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
                             ))
 
             # line spacing check
@@ -180,7 +181,7 @@ class TypographyInspector:
                     expected=f"{rule.line_spacing_value} lines (±{rule.line_spacing_tolerance})",
                     actual=f"{line_spacing} lines",
                     location=LocationInfo(paragraph_index=idx, snippet=snippet),
-                    suggestion=f"Vào hộp thoại Đoạn văn (Paragraph) -> Dãn dòng -> Đặt dãn dòng {rule.line_spacing_value}."
+                    suggestion=f"Vào Home → Paragraph → Line Spacing: đặt {rule.line_spacing_value} (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
                 ))
 
             # font family and size check (report each defect once per paragraph)
@@ -203,7 +204,7 @@ class TypographyInspector:
                             expected=", ".join(rule.font_family),
                             actual=font_name,
                             location=LocationInfo(paragraph_index=idx, snippet=snippet),
-                            suggestion=f"Bôi đen văn bản và chọn phông chữ {rule.font_family[0]}."
+                            suggestion=f"Vào Home → Font: chọn {rule.font_family[0]} (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
                         ))
                         reported_font = True
 
@@ -218,7 +219,7 @@ class TypographyInspector:
                             expected=f"{rule.font_size_pt} pt",
                             actual=f"{font_size} pt",
                             location=LocationInfo(paragraph_index=idx, snippet=snippet),
-                            suggestion=f"Chỉnh cỡ chữ thành {rule.font_size_pt} pt."
+                            suggestion=f"Vào Home → Font → Font Size: đặt {rule.font_size_pt} pt (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
                         ))
                         reported_size = True
 

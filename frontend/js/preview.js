@@ -1,41 +1,5 @@
 // A4 document preview, issues list, Tier 2 review badge, and citation verification panel
 
-function updateSelectedCount() {
-    const total = currentInspection.report && currentInspection.report.issues ? currentInspection.report.issues.length : 0;
-    const count = selectedIssueIds.size;
-    const isEn = window.i18n && window.i18n.getLanguage() === "en";
-
-    const badge = document.getElementById("selectedIssuesCountBadge");
-    if (badge) {
-        badge.textContent = `${count}/${total}`;
-    }
-
-    const chkAll = document.getElementById("chkSelectAllIssues");
-    if (chkAll) {
-        if (count === total && total > 0) {
-            chkAll.checked = true;
-            chkAll.indeterminate = false;
-        } else if (count > 0) {
-            chkAll.checked = false;
-            chkAll.indeterminate = true;
-        } else {
-            chkAll.checked = false;
-            chkAll.indeterminate = false;
-        }
-    }
-
-    const btnAutoFix = document.getElementById("btnAutoFix");
-    if (btnAutoFix) {
-        if (count === 0) {
-            btnAutoFix.textContent = isEn ? "AutoFix (0 selected)" : "Tự động sửa (0 mục)";
-            btnAutoFix.classList.add("opacity-50", "cursor-not-allowed");
-        } else {
-            btnAutoFix.textContent = isEn ? `AutoFix (${count} selected)` : `Tự động sửa (${count} mục đã chọn)`;
-            btnAutoFix.classList.remove("opacity-50", "cursor-not-allowed");
-        }
-    }
-}
-
 function renderDocumentPreview(report, checkFormat = true) {
     const previewContainer = document.getElementById("documentPreviewContent");
     const marginDiagContainer = document.getElementById("previewMarginDiagnostic");
@@ -49,10 +13,27 @@ function renderDocumentPreview(report, checkFormat = true) {
         marginDiagContainer.classList.add("hidden");
     } else {
         marginDiagContainer.classList.remove("hidden");
+        const activePresetId = (currentInspection && currentInspection.presetId)
+            || (window.presetStore && window.presetStore.getActivePresetId())
+            || "ctu_cict";
+        const customPreset = window.presetStore ? window.presetStore.getCustomPreset(activePresetId) : null;
+        const serverPreset = (typeof serverPresets !== "undefined" && Array.isArray(serverPresets))
+            ? serverPresets.find((p) => p.id === activePresetId)
+            : null;
+        const activeMargin = (customPreset && customPreset.page_margin)
+            || (serverPreset && serverPreset.page_margin)
+            || { left_cm: 3.5, top_cm: 2.5, right_cm: 2.0, bottom_cm: 2.5 };
+        const paperSize = ((customPreset && customPreset.paper_size)
+            || (serverPreset && serverPreset.paper_size)
+            || "A4").toUpperCase();
+        const marginSpecSummary = isEn
+            ? `Left ${escapeHtml(activeMargin.left_cm)}cm, Top ${escapeHtml(activeMargin.top_cm)}cm, Right ${escapeHtml(activeMargin.right_cm)}cm, Bottom ${escapeHtml(activeMargin.bottom_cm)}cm`
+            : `Trái ${escapeHtml(activeMargin.left_cm)}cm, Trên ${escapeHtml(activeMargin.top_cm)}cm, Phải ${escapeHtml(activeMargin.right_cm)}cm, Dưới ${escapeHtml(activeMargin.bottom_cm)}cm`;
+
         const marginIssues = (report.issues || []).filter((i) => i.category === "PAGE_MARGIN");
         const MARGIN_SIDE_NAMES = {
             vi: { LEFT: "Lề trái", TOP: "Lề trên", RIGHT: "Lề phải", BOTTOM: "Lề dưới" },
-            en: { LEFT: "Left", TOP: "Top", RIGHT: "Right", BOTTOM: "Bottom" }
+            en: { LEFT: "Left margin", TOP: "Top margin", RIGHT: "Right margin", BOTTOM: "Bottom margin" }
         };
         const sideMap = isEn ? MARGIN_SIDE_NAMES.en : MARGIN_SIDE_NAMES.vi;
 
@@ -64,39 +45,50 @@ function renderDocumentPreview(report, checkFormat = true) {
                 secGroups[sIdx].push(m);
             });
 
-            const issuesSummary = Object.keys(secGroups).map((sIdx) => {
-                const sIssues = secGroups[sIdx];
-                const sSides = sIssues.map((m) => {
+            const sectionsHtml = Object.keys(secGroups).map((sIdx) => {
+                const rowsHtml = secGroups[sIdx].map((m) => {
+                    let label;
                     if (m.code === "PAGE_SIZE_INVALID") {
-                        return `${isEn ? "Paper" : "Khổ giấy"}: <span class="margin-actual-val font-semibold text-rose-600 dark:text-[#FCA5A5]">${escapeHtml(m.actual)}</span> (${escapeHtml(m.expected)})`;
+                        label = isEn ? "Paper size" : "Khổ giấy";
+                    } else if (m.code === "PAGE_ORIENTATION_INVALID") {
+                        label = isEn ? "Orientation" : "Hướng giấy";
+                    } else {
+                        const rawSide = m.code.replace("MARGIN_", "").replace("_INVALID", "");
+                        label = sideMap[rawSide] || rawSide;
                     }
-                    if (m.code === "PAGE_ORIENTATION_INVALID") {
-                        return `${isEn ? "Orientation" : "Hướng"}: <span class="margin-actual-val font-semibold text-rose-600 dark:text-[#FCA5A5]">${escapeHtml(m.actual)}</span> (${escapeHtml(m.expected)})`;
-                    }
-                    const rawSide = m.code.replace("MARGIN_", "").replace("_INVALID", "");
-                    const sideName = sideMap[rawSide] || rawSide;
-                    return `${sideName}: <span class="margin-actual-val font-semibold text-rose-600 dark:text-[#FCA5A5]">${escapeHtml(m.actual)}</span> (${isEn ? "Req:" : "Chuẩn:"} ${escapeHtml(m.expected)})`;
-                }).join(", ");
-                return `<span class="font-medium text-slate-800 dark:text-[#FAFAFA]">${isEn ? "Section" : "Phần"} ${sIdx}:</span> ${sSides}`;
-            }).join(" • ");
+                    const reqPrefix = (m.code === "PAGE_SIZE_INVALID" || m.code === "PAGE_ORIENTATION_INVALID")
+                        ? (isEn ? "Standard:" : "Chuẩn:")
+                        : (isEn ? "Req:" : "Chuẩn:");
+                    return `<li><span class="font-medium text-heading">${escapeHtml(label)}:</span> <span class="margin-actual-val font-semibold text-danger">${escapeHtml(m.actual)}</span> <span class="text-muted">(${reqPrefix} ${escapeHtml(m.expected)})</span></li>`;
+                }).join("");
+
+                return `
+                    <div class="space-y-0.5">
+                        <div class="font-semibold text-heading text-[11px]">${isEn ? "Section" : "Phần"} ${sIdx}:</div>
+                        <ul class="space-y-0.5 pl-3">${rowsHtml}</ul>
+                    </div>
+                `;
+            }).join("");
 
             marginDiagContainer.innerHTML = `
-                <div class="flex items-center gap-2 flex-wrap">
-                    <span class="px-2 py-0.5 rounded text-[10px] font-bold badge-soft-error shrink-0">${isEn ? "Margin Issues" : "Cần chỉnh lề"}</span>
-                    <span class="text-slate-700 dark:text-[#D4D4D8] text-xs">${issuesSummary}</span>
+                <div class="w-full space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="px-2 py-0.5 rounded text-[10px] font-bold badge-soft-error shrink-0">${isEn ? "Margin & Page Issues" : "Cần chỉnh lề & khổ giấy"}</span>
+                        <span class="text-[11px] text-subtle">${isEn ? "Standard:" : "Chuẩn:"} ${escapeHtml(paperSize)} • ${marginSpecSummary}</span>
+                    </div>
+                    <div class="space-y-1.5 text-xs text-body">${sectionsHtml}</div>
                 </div>
-                <span class="text-[11px] text-slate-400 dark:text-[#71717A] hidden md:inline shrink-0">${isEn ? "Standard: Left 3.5cm, Top 2.5cm, Right 2.0cm, Bottom 2.5cm" : "Chuẩn: Trái 3.5cm, Trên 2.5cm, Phải 2.0cm, Dưới 2.5cm"}</span>
             `;
-            marginDiagContainer.className = "max-w-[820px] mx-auto mb-3 px-3 py-2 rounded-lg text-xs bg-white dark:bg-[#18181B] border border-rose-200 dark:border-[#3F3F46] dark:border-l-[3px] dark:border-l-[#EF4444] flex items-center justify-between gap-2 shadow-xs";
+            marginDiagContainer.className = "margin-diag-bar";
         } else {
             marginDiagContainer.innerHTML = `
                 <div class="flex items-center gap-2">
                     <span class="px-2 py-0.5 rounded text-[10px] font-bold badge-soft-success shrink-0">${isEn ? "Valid" : "Hợp lệ"}</span>
-                    <span class="text-slate-700 dark:text-[#D4D4D8] text-xs font-medium">${isEn ? "Margins: Left 3.5cm (Gutter), Top 2.5cm, Right 2.0cm, Bottom 2.5cm" : "Căn lề: Trái 3.5cm (Đóng gáy), Trên 2.5cm, Phải 2.0cm, Dưới 2.5cm"}</span>
+                    <span class="text-body text-xs font-medium">${isEn ? "Margins:" : "Căn lề:"} ${marginSpecSummary}</span>
                 </div>
-                <span class="text-[11px] text-slate-400 dark:text-[#71717A] hidden md:inline shrink-0">${isEn ? "Standard A4 Page" : "Trang chuẩn A4"}</span>
+                <span class="text-[11px] text-subtle hidden md:inline shrink-0">${isEn ? `Standard ${escapeHtml(paperSize)} Page` : `Trang chuẩn ${escapeHtml(paperSize)}`}</span>
             `;
-            marginDiagContainer.className = "is-valid max-w-[820px] mx-auto mb-3 px-3 py-2 rounded-lg text-xs bg-white dark:bg-[#18181B] border border-slate-200 dark:border-[#27272A] dark:border-l-[3px] dark:border-l-[#10B981] flex items-center justify-between gap-2 shadow-xs";
+            marginDiagContainer.className = "margin-diag-bar is-valid";
         }
     }
 
@@ -134,13 +126,13 @@ function renderDocumentPreview(report, checkFormat = true) {
             lastSectionIdx = currSec;
             const secDiv = document.createElement("div");
             secDiv.className = "my-5 py-1.5 px-3 rounded-lg bg-slate-100 dark:bg-[#18181B] border border-slate-200 dark:border-[#27272A] flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-[#A1A1AA]";
-            const isCover = item.is_cover || (currSec === 1 && report.structure_summary && report.structure_summary.cover_page_paragraphs && report.structure_summary.cover_page_paragraphs.includes(item.index));
+            const isCover = Boolean(item.is_cover);
             secDiv.innerHTML = `
                 <div class="flex items-center gap-2">
                     <span class="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-[#27272A] text-[10px] font-bold text-slate-700 dark:text-[#E4E4E7]">SECTION ${currSec}</span>
                     <span>${isCover ? (isEn ? "Cover Page (Protected)" : "Trang bìa (Được bảo vệ)") : (isEn ? `Section ${currSec}` : `Phần ${currSec}`)}</span>
                 </div>
-                <span class="text-[10px] text-slate-400 dark:text-[#71717A]">${isCover ? (isEn ? "Excluded from AutoFix" : "Không tự động sửa") : (isEn ? "Document Body" : "Nội dung văn bản")}</span>
+                <span class="text-[10px] text-slate-400 dark:text-[#71717A]">${isCover ? (isEn ? "Protected cover" : "Bỏ qua kiểm tra") : (isEn ? "Document Body" : "Nội dung văn bản")}</span>
             `;
             previewContainer.appendChild(secDiv);
         }
@@ -284,8 +276,8 @@ function renderIssuesList(issues) {
         const suffix = window.i18n ? window.i18n.t("issuesSuffix") : (isEn ? "issues" : "vấn đề");
         if (effectiveFilter === "ALL" && marginCount > 0) {
             const marginNote = isEn
-                ? ` (+${marginCount} margin on left)`
-                : ` (+${marginCount} lỗi lề bên trái)`;
+                ? ` (+${marginCount} ${marginCount === 1 ? "margin issue" : "margin issues"})`
+                : ` (+${marginCount} lỗi lề)`;
             countLabel.textContent = `${filtered.length} ${suffix}${marginNote}`;
         } else {
             countLabel.textContent = `${filtered.length} ${suffix}`;
@@ -332,25 +324,29 @@ function renderIssuesList(issues) {
 
         const issueId = issue.id || `iss_${issue.category.toLowerCase()}_${issue.code}_${issue.location && issue.location.paragraph_index ? issue.location.paragraph_index : 0}`;
         issue.id = issueId;
-        const isSelected = selectedIssueIds.has(issueId);
 
         const reviewBadge = issue.requires_confirmation
             ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-zinc-200/80 text-zinc-700 dark:bg-[#27272A] dark:text-[#D4D4D8]">${window.i18n ? window.i18n.t("issueNeedsReviewBadge") : (isEn ? "Inferred • Needs Review" : "Suy đoán • Cần kiểm tra")}</span>`
             : "";
 
+        const localize = (txt) => (window.i18n ? window.i18n.localizeWordTerms(txt) : txt);
+        const msgText = localize(issue.message);
+        const expectedText = localize(String(issue.expected));
+        const actualText = localize(String(issue.actual));
+        const suggestionText = issue.suggestion ? localize(issue.suggestion) : "";
+
         card.innerHTML = `
             <div class="flex items-center justify-between mb-1.5 gap-2">
                 <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-                    <input type="checkbox" class="hidden issue-select-chk cursor-pointer rounded border-slate-300 dark:border-[#3F3F46] dark:bg-[#18181B] text-sky-600 focus:ring-sky-500 shrink-0" data-issue-id="${escapeHtml(issueId)}" ${isSelected ? "checked" : ""}>
                     <span class="issue-badge inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold ${tagClass} truncate">
                         <span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span>
-                        ${severityLabel} • ${catName}
+                        ${escapeHtml(severityLabel)} • ${escapeHtml(catName)}
                     </span>
                     ${reviewBadge}
                 </div>
-                ${locText ? `<span class="issue-loc-text text-slate-400 dark:text-[#71717A] text-[11px] font-mono shrink-0">${locText}</span>` : ""}
+                ${locText ? `<span class="issue-loc-text text-slate-400 dark:text-[#71717A] text-[11px] font-mono shrink-0">${escapeHtml(locText)}</span>` : ""}
             </div>
-            <p class="issue-title font-medium text-xs text-slate-800 dark:text-[#F4F4F5] mb-1 leading-snug">${escapeHtml(issue.message)}</p>
+            <p class="issue-title font-medium text-xs text-slate-800 dark:text-[#F4F4F5] mb-1 leading-snug">${escapeHtml(msgText)}</p>
             ${
                 issue.location && issue.location.snippet
                     ? `<div class="issue-snippet-box bg-slate-50 dark:bg-[#1C1C21] p-2 rounded border border-slate-200 dark:border-[#27272A] font-mono text-[11px] text-slate-600 dark:text-[#A1A1AA] mb-2 truncate">
@@ -359,21 +355,19 @@ function renderIssuesList(issues) {
                     : ""
             }
             <div class="grid grid-cols-2 gap-2 text-[11px] text-slate-500 dark:text-slate-400 mb-1.5">
-                <div><span class="issue-param-label text-slate-400 dark:text-[#71717A]">${expectedLabel}</span> <span class="issue-param-expected font-semibold text-slate-700 dark:text-[#D4D4D8]">${escapeHtml(String(issue.expected))}</span></div>
-                <div><span class="issue-param-label text-slate-400 dark:text-[#71717A]">${actualLabel}</span> <span class="issue-param-actual font-semibold text-rose-600 dark:text-[#FCA5A5]">${escapeHtml(String(issue.actual))}</span></div>
+                <div><span class="issue-param-label text-slate-400 dark:text-[#71717A]">${expectedLabel}</span> <span class="issue-param-expected font-semibold text-slate-700 dark:text-[#D4D4D8]">${escapeHtml(expectedText)}</span></div>
+                <div><span class="issue-param-label text-slate-400 dark:text-[#71717A]">${actualLabel}</span> <span class="issue-param-actual font-semibold text-rose-600 dark:text-[#FCA5A5]">${escapeHtml(actualText)}</span></div>
             </div>
             ${
-                issue.suggestion
-                    ? `<div class="issue-suggestion-box text-slate-500 dark:text-[#A1A1AA] dark:bg-[#1C1C21] italic text-[11px] pt-1.5 px-2 py-1 rounded border-t border-slate-100 dark:border-[#27272A] truncate">
-                        ${escapeHtml(issue.suggestion)}
+                suggestionText
+                    ? `<div class="issue-suggestion-box text-slate-500 dark:text-[#A1A1AA] dark:bg-[#1C1C21] italic text-[11px] leading-snug break-words pt-1.5 px-2 py-1 rounded border-t border-slate-100 dark:border-[#27272A]">
+                        ${escapeHtml(suggestionText)}
                     </div>`
                     : ""
             }
         `;
 
-        card.addEventListener("click", (e) => {
-            if (e.target.classList.contains("issue-select-chk")) return;
-
+        card.addEventListener("click", () => {
             document.querySelectorAll(".issue-card").forEach((c) => c.classList.remove("active-target"));
             card.classList.add("active-target");
 
@@ -391,18 +385,6 @@ function renderIssuesList(issues) {
                 });
             }
         });
-
-        const chk = card.querySelector(".issue-select-chk");
-        if (chk) {
-            chk.addEventListener("change", (e) => {
-                if (e.target.checked) {
-                    selectedIssueIds.add(issueId);
-                } else {
-                    selectedIssueIds.delete(issueId);
-                }
-                updateSelectedCount();
-            });
-        }
 
         container.appendChild(card);
     });
@@ -494,7 +476,8 @@ function renderCitationVerifyResults(report) {
         VERIFIED: { cls: "badge-soft-success", label: window.i18n ? window.i18n.t("verifyStatusVerified") : "Verified" },
         SUSPICIOUS: { cls: "badge-soft-warning", label: window.i18n ? window.i18n.t("verifyStatusSuspicious") : "Suspicious" },
         NOT_FOUND: { cls: "badge-soft-error", label: window.i18n ? window.i18n.t("verifyStatusNotFound") : "Not Found" },
-        LOCAL_OR_UNINDEXED: { cls: "badge-soft-info", label: window.i18n ? window.i18n.t("verifyStatusLocal") : "Local / Legal" }
+        LOCAL_OR_UNINDEXED: { cls: "badge-soft-info", label: window.i18n ? window.i18n.t("verifyStatusLocal") : "Local / Legal" },
+        ERROR: { cls: "badge-soft-error", label: window.i18n ? window.i18n.t("verifyStatusError") : "Error" }
     };
 
     const summaryHtml = `

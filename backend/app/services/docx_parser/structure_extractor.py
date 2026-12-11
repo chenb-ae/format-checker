@@ -3,7 +3,7 @@ from typing import List, Dict, Any, Optional, Set, Tuple
 from pydantic import BaseModel, Field
 from docx import Document
 
-from backend.app.services.docx_parser.style_extractor import get_visible_text, is_toc_or_index_entry, get_effective_font_name
+from backend.app.services.docx_parser.style_extractor import get_visible_text, is_toc_or_index_entry, get_effective_font_name, safe_style_name
 
 class HeadingNode(BaseModel):
     node_id: int
@@ -149,7 +149,7 @@ class StructureExtractor:
         cand: List[int] = []
         for p_idx, p in enumerate(doc.paragraphs, start=1):
             txt = get_visible_text(p._p).strip()
-            s_name = p.style.name.lower() if p.style else ""
+            s_name = safe_style_name(p, "").lower()
             if s_name.startswith(("heading 1", "toc heading")) or (txt and front_matter_stop.match(txt)):
                 break
             cand.append(p_idx)
@@ -211,7 +211,7 @@ class StructureExtractor:
         checked before unnumbered section names so '1.1 Danh mục...' maps to level 2
         """
         # chapter keyword (standalone title, not prose)
-        m_ch = re.search(r"^(?:CHƯƠNG|CHAPTER)\s+(\d+|[IVXLCDM]+)\b", text_strip, re.IGNORECASE)
+        m_ch = re.search(r"^(?:(?i:CHƯƠNG|CHAPTER|PHẦN|PART))\s+(\d+|[IVXLCDM]+)(?=[\s:\.\-–—]|$)", text_strip)
         if m_ch and is_likely_heading_text(text_strip, is_official):
             return 1, "chapter", m_ch.group(0)
 
@@ -242,7 +242,7 @@ class StructureExtractor:
 
         # XML auto-numbering (<w:ilvl>) on Normal style
         if p is not None and is_likely_heading_text(text_strip, is_official):
-            style_name = p.style.name.lower() if p.style else "normal"
+            style_name = safe_style_name(p, "Normal").lower()
             if style_name in ["normal", "body text", "chữ thường"]:
                 ilvl = cls.get_xml_ilvl(p)
                 if ilvl is not None:
@@ -259,7 +259,7 @@ class StructureExtractor:
         body_font_name: Optional[str] = None,
     ) -> Optional[tuple]:
         """tier 2: visual signature tuple for unnumbered Normal-style heading candidates"""
-        style_name = p.style.name.lower() if p.style else "normal"
+        style_name = safe_style_name(p, "Normal").lower()
         if style_name not in ["normal", "body text", "chữ thường"]:
             return None
 
@@ -330,7 +330,7 @@ class StructureExtractor:
         from collections import Counter
         font_votes: Counter = Counter()
         for p in doc.paragraphs:
-            s_l = (p.style.name or "").lower() if p.style else "normal"
+            s_l = safe_style_name(p, "Normal").lower()
             if s_l in ("normal", "body text", "chữ thường") and len(p.text.strip()) > 100 and p.runs:
                 r0 = next((r for r in p.runs if r.text.strip()), None)
                 if r0:
@@ -355,7 +355,7 @@ class StructureExtractor:
             if not text_strip:
                 continue
 
-            style_name = p.style.name if p.style else "Normal"
+            style_name = safe_style_name(p, "Normal")
             style_lower = style_name.lower()
             m_style = cls.HEADING_STYLE_PATTERN.match(style_name)
             is_official = bool(m_style)
@@ -392,7 +392,7 @@ class StructureExtractor:
                 t1_lvl, t1_kind, t1_str = cls.detect_numbered_level(
                     text_strip, p, is_official=is_official, after_appendix=after_appendix
                 )
-                # treat 1.1.. lines in List style as headings so AutoFix can rescue them
+                # treat 1.1.. lines in List style as headings for heading inspection
                 if t1_lvl is None and is_list_heading_candidate:
                     t1_lvl, t1_kind, t1_str = cls.detect_numbered_level(text_strip, None, is_official=False, after_appendix=after_appendix)
 

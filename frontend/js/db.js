@@ -128,37 +128,6 @@ class InspectionDB {
         });
     }
 
-    async updateFixedBlob(id, fixedBlob) {
-        const db = await this.openDB();
-        return new Promise((resolve, reject) => {
-            const tx = db.transaction([STORE_NAME, BLOB_STORE_NAME], "readwrite");
-            const historyStore = tx.objectStore(STORE_NAME);
-            const blobStore = tx.objectStore(BLOB_STORE_NAME);
-
-            const getReq = historyStore.get(id);
-            getReq.onsuccess = () => {
-                const record = getReq.result;
-                if (!record) {
-                    reject(new Error(`Inspection ${id} not found.`));
-                    return;
-                }
-                record.hasFixed = Boolean(fixedBlob);
-                record.fixedSize = (fixedBlob && fixedBlob.size) || 0;
-                historyStore.put(record);
-
-                const blobReq = blobStore.get(id);
-                blobReq.onsuccess = () => {
-                    const blobRec = blobReq.result || { id, originalBlob: null, fixedBlob: null };
-                    blobRec.fixedBlob = fixedBlob;
-                    blobStore.put(blobRec);
-                };
-            };
-
-            tx.oncomplete = () => resolve();
-            tx.onerror = (e) => reject(e.target.error);
-        });
-    }
-
     // read only metadata store so binary blobs are not loaded into RAM
     async getAllSummaries() {
         const db = await this.openDB();

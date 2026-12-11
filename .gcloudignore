@@ -6,13 +6,12 @@
 .gitignore
 .github/
 
-# Frontend application & Vercel config (deployed separately on Vercel)
+# Frontend application & Vercel config
 frontend/
 vercel.json
 .vercel/
 .vercelignore
 build-config.js
-node_modules/
 
 # Windows local script & docs
 run.bat
@@ -27,8 +26,6 @@ tests/
 project_plan/
 TaiLieuMau/
 DinhDang/
-scratch/
-extracted_dinhdang.txt
 SRS.docx
 test_val.docx
 *.docx

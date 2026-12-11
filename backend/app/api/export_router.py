@@ -8,15 +8,18 @@ from docx import Document
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
+from pydantic import ValidationError
 
 from backend.app.api.upload_utils import (
     parse_json_object_form,
     read_validated_docx_upload,
     resolve_preset_config_or_raise,
 )
+from backend.app.schemas.rule_schema import HeadingNumberingConfig
 from backend.app.services.inspector_orchestrator import inspector_orchestrator
 from backend.app.services.auto_fixer.doc_auto_fixer import doc_auto_fixer
 from backend.app.services.annotator.doc_annotator import doc_annotator
+from backend.app.services.word_terms import normalize_word_term_lang
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/export", tags=["Export"])
@@ -33,6 +36,7 @@ def _build_export_docx(
     hn_dict: Optional[dict],
     check_format: bool,
     check_citation: bool,
+    word_term_lang: str = "vi",
 ) -> BytesIO:
     """run combined styles, margins, and post-normalization comments in worker thread"""
     doc = Document(BytesIO(content))
@@ -59,6 +63,7 @@ def _build_export_docx(
             report,
             exclude_categories=exclude_cats,
             doc_struct=doc_struct,
+            word_term_lang=word_term_lang,
         )
 
     output_stream = BytesIO()
@@ -73,11 +78,12 @@ async def export_combined_docx(
     preset_id: str = Form("ctu_cict", description="ID của quy chuẩn áp dụng"),
     custom_rules: Optional[str] = Form(None, description="JSON ghi đè thông số tùy biến"),
     apply_styles: bool = Form(False, description="Chuẩn hóa bộ Styles & Multilevel List (không sửa nội dung chữ)"),
-    apply_margins: bool = Form(False, description="Tự động căn chỉnh lề trang các Section theo quy chuẩn"),
+    apply_margins: bool = Form(False, description="Tự động căn chỉnh lề trang và khổ giấy chuẩn (giữ nguyên hướng ngang/dọc) cho các Section theo quy chuẩn"),
     apply_annotations: bool = Form(False, description="Gắn nhận xét lỗi (Word Review Comments) và highlight"),
     heading_numbering: Optional[str] = Form(None, description="JSON cấu hình đánh số đề mục (bổ trợ cho chuẩn hóa Styles)"),
     check_format: bool = Form(True, description="Bật kiểm tra định dạng khi gắn nhận xét"),
     check_citation: bool = Form(True, description="Bật đối soát trích dẫn khi gắn nhận xét"),
+    word_term_lang: str = Form("vi", description="Ngôn ngữ thuật ngữ Microsoft Word cho nhận xét ('vi' hoặc 'en')"),
 ):
     """
     combine styles + multilevel list, page margins, and word review comments in one DOCX
@@ -92,7 +98,16 @@ async def export_combined_docx(
 
     content, filename = await read_validated_docx_upload(file)
     hn_dict = parse_json_object_form(heading_numbering, "heading_numbering")
+    if hn_dict is not None:
+        try:
+            hn_dict = HeadingNumberingConfig(**hn_dict).model_dump()
+        except ValidationError:
+            raise HTTPException(
+                status_code=422,
+                detail="Thông số heading_numbering không hợp lệ.",
+            )
     active_config = resolve_preset_config_or_raise(preset_id, custom_rules)
+    term_lang = normalize_word_term_lang(word_term_lang)
 
     try:
         output_stream = await run_in_threadpool(
@@ -105,6 +120,7 @@ async def export_combined_docx(
             hn_dict,
             check_format,
             check_citation,
+            term_lang,
         )
 
         orig_stem = Path(filename).stem

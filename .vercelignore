@@ -1,10 +1,9 @@
-# Backend service (deployed separately on Google Cloud Run)
+# Backend service (GCR)
 backend/
 Dockerfile
 .dockerignore
 .gcloudignore
 .gcloud/
-run.bat
 requirements.txt
 cloudbuild.yaml
 
@@ -23,10 +22,9 @@ tests/
 project_plan/
 TaiLieuMau/
 DinhDang/
-scratch/
-extracted_dinhdang.txt
 SRS.docx
 test_val.docx
+run.bat
 *.docx
 *.doc
 *.pdf

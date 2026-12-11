@@ -86,8 +86,7 @@ class VerifiedSourceItem(BaseModel):
     doi_url: Optional[str] = None
     remarks: List[str] = Field(default_factory=list)
 
-class CitationVerificationRequest(BaseModel):
-    references: List[str] = Field(..., description="List of raw bibliography citation strings to verify")
+MAX_REFERENCES_PER_REQUEST = 150
 
 class CitationVerificationReport(BaseModel):
     total_checked: int = 0
