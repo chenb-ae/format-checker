@@ -958,9 +958,11 @@ function updateExportDryRunSummary() {
 
     const isEn = window.i18n && window.i18n.getLanguage() === "en";
     const issues = (currentInspection && currentInspection.report && currentInspection.report.issues) || [];
-    const marginCount = issues.filter((i) => i.category === "PAGE_MARGIN").length;
+    const marginCount = issues.filter((i) => i.category === "PAGE_MARGIN" && i.code !== "PAGE_ORIENTATION_INVALID").length;
     const tier2Count = issues.filter((i) => i.requires_confirmation).length;
-    const commentEst = applyMargins ? issues.filter((i) => i.category !== "PAGE_MARGIN").length : issues.length;
+    const commentEst = applyMargins
+        ? issues.filter((i) => !(i.category === "PAGE_MARGIN" && i.code !== "PAGE_ORIENTATION_INVALID")).length
+        : issues.length;
 
     const lines = [];
     if (applyStyles) {

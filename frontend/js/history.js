@@ -225,11 +225,6 @@ async function updateHistoryCountBadge() {
             if (drawerStorageUsage) {
                 drawerStorageUsage.textContent = usage.formatted;
             }
-            const bar = document.getElementById("drawerStorageBar");
-            if (bar) {
-                const pct = Math.min(100, Math.max(2, (usage.bytes / (50 * 1024 * 1024)) * 100));
-                bar.style.width = `${pct}%`;
-            }
         }
     } catch (e) {}
 }

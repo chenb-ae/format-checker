@@ -4,10 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
-    <title data-i18n="pageTitle">Kiểm tra Định dạng Tài liệu - Đại học Cần Thơ</title>
-    <link rel="icon" type="image/png" href="/assets/ctu_logo.png">
-    <link rel="stylesheet" href="/css/tailwind.css?v=20">
-    <link rel="stylesheet" href="/css/styles.css?v=20">
+    <title data-i18n="pageTitle">Format Checker — Kiểm tra Định dạng Tài liệu</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+    <link rel="stylesheet" href="/css/tailwind.css?v=25">
+    <link rel="stylesheet" href="/css/styles.css?v=25">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -20,14 +20,14 @@
             <div class="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
                 <button type="button" id="btnOpenNavDrawer" class="nav-btn p-2 shrink-0" aria-label="Mở menu điều hướng" title="Menu"><svg class="icon w-5 h-5" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-menu"/></svg></button>
                 <div class="flex items-center gap-2.5 cursor-pointer min-w-0 select-none" id="brandLogoHome">
-                    <img src="/assets/ctu_logo.png" alt="Logo Đại học Cần Thơ" class="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0">
+                    <img src="/assets/logo.svg" alt="Format Checker" class="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0">
                     <h1 class="text-xs sm:text-sm font-bold text-heading leading-tight truncate" data-i18n="appTitle">Kiểm tra Định dạng Tài liệu</h1>
                 </div>
             </div>
 
             <nav class="flex items-center gap-2" aria-label="Điều hướng chính">
-                <button type="button" id="navBtnHome" class="nav-btn px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-home"/></svg><span data-i18n="navHome">Trang chủ</span></button>
-                <button type="button" id="navBtnHistory" class="nav-btn px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-clock"/></svg><span data-i18n="navHistory">Lịch sử</span><span id="navHistoryBadge" class="hidden nav-badge px-1.5 py-0.5 rounded-full text-[10px] font-bold">0</span></button>
+                <button type="button" id="navBtnHome" class="nav-btn active px-3 py-1.5 text-xs flex items-center gap-1.5" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-home"/></svg><span data-i18n="navHome">Trang chủ</span></button>
+                <button type="button" id="navBtnHistory" class="nav-btn px-3 py-1.5 text-xs flex items-center gap-1.5"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-clock"/></svg><span data-i18n="navHistory">Lịch sử</span><span id="navHistoryBadge" class="hidden nav-badge px-1.5 py-0.5 rounded-full text-[10px] font-bold">0</span></button>
                 <div class="h-4 w-px track-bar mx-1" aria-hidden="true"></div>
 
                 <div class="relative" id="settingsContainer">
@@ -177,14 +177,14 @@
                 </div>
             </div>
 
-            <div id="mobileViewSwitcher" class="lg:hidden card flex rounded-lg overflow-hidden shrink-0">
+            <div id="mobileViewSwitcher" class="card flex rounded-lg overflow-hidden shrink-0">
                 <button type="button" id="tabBtnPreview" class="mobile-tab-btn active-tab" data-i18n="mobileTabPreview">Xem trước văn bản</button>
                 <button type="button" id="tabBtnIssues" class="mobile-tab-btn" data-i18n="mobileTabIssues">Danh sách vấn đề</button>
             </div>
 
             <!-- dual-pane workspace: A4 preview + issues list -->
-            <div id="dualPaneWorkspace" class="dual-pane-workspace flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4 overflow-hidden">
-                <div id="previewColumn" class="card lg:col-span-7 flex flex-col h-full min-h-0 rounded-lg overflow-hidden">
+            <div id="dualPaneWorkspace" class="dual-pane-workspace flex-1 min-h-0 grid grid-cols-1 gap-3 sm:gap-4 overflow-hidden">
+                <div id="previewColumn" class="card flex flex-col h-full min-h-0 min-w-0 rounded-lg overflow-hidden">
                     <div class="panel-header px-3 sm:px-4 py-2 flex items-center justify-between text-xs font-semibold text-heading shrink-0">
                         <span data-i18n="previewHeaderTitle">Xem trước văn bản (Trang A4)</span>
                         <span class="text-[11px] text-subtle font-normal hidden sm:inline" data-i18n="previewHeaderHint">Bấm vào bất kỳ lỗi nào bên phải để cuộn tới vị trí trên văn bản</span>
@@ -195,7 +195,7 @@
                     </div>
                 </div>
 
-                <div id="issuesColumn" class="panel-col-alt lg:col-span-5 flex flex-col h-full min-h-0 rounded-lg overflow-hidden">
+                <div id="issuesColumn" class="panel-col-alt flex flex-col h-full min-h-0 min-w-0 rounded-lg overflow-hidden">
                     <div class="panel-header-alt p-3 shrink-0">
                         <div class="flex items-center justify-between mb-2">
                             <span class="text-xs font-bold text-heading" data-i18n="issuesHeaderTitle">Chi tiết vấn đề phát hiện</span>
@@ -240,10 +240,9 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div class="grid grid-cols-2 gap-3">
                 <div class="stat-card"><div class="text-[11px] text-subtle font-medium" data-i18n="historyStatTotal">Tổng số tài liệu</div><div id="historyTotalCountText" class="text-lg font-bold text-heading mt-0.5">0 tài liệu</div></div>
                 <div class="stat-card"><div class="text-[11px] text-subtle font-medium" data-i18n="historyStatStorage">Bộ nhớ lưu trữ</div><div id="historyStorageUsageDetailText" class="text-lg font-bold text-heading mt-0.5">0 KB</div></div>
-                <div class="stat-card col-span-2 sm:col-span-1"><div class="text-[11px] text-subtle font-medium" data-i18n="historyStatStatus">Trạng thái lưu trữ</div><div class="text-xs font-semibold text-ok mt-1 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500"></span><span data-i18n="historyStatLocalSafe">Lưu an toàn trên trình duyệt</span></div></div>
             </div>
 
             <div id="historyPageListContainer" class="space-y-3"></div>
@@ -256,26 +255,25 @@
         <div class="drawer-panel fixed inset-y-0 left-0 max-w-xs w-full shadow-2xl flex flex-col z-10 transition-transform duration-300">
             <div class="p-4 border-b border-theme surface-subtle flex items-center justify-between">
                 <div class="flex items-center gap-2.5">
-                    <img src="/assets/ctu_logo.png" alt="Logo CTU" class="w-7 h-7 object-contain">
+                    <img src="/assets/logo.svg" alt="Format Checker" class="w-7 h-7 object-contain">
                     <div>
-                        <h2 class="font-bold text-xs text-heading" data-i18n="drawerOrgTitle">Đại học Cần Thơ</h2>
+                        <h2 class="font-bold text-xs text-heading" data-i18n="drawerOrgTitle">Format Checker</h2>
                         <p class="text-[10px] text-muted" data-i18n="drawerAppSubtitle">Kiểm tra Định dạng Tài liệu</p>
                     </div>
                 </div>
                 <button type="button" id="btnCloseNavDrawer" class="nav-btn p-1" aria-label="Đóng menu"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-close"/></svg></button>
             </div>
 
-            <div class="p-3 space-y-1">
-                <button type="button" id="drawerBtnHome" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 text-xs font-semibold text-left"><svg class="icon text-link" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-home"/></svg><span data-i18n="navHome">Trang chủ</span></button>
-                <button type="button" id="drawerBtnHistory" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 text-xs font-semibold text-left"><span class="flex items-center gap-3"><svg class="icon text-muted" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-clock"/></svg><span data-i18n="navHistory">Lịch sử kiểm tra</span></span><span id="drawerHistoryBadge" class="nav-badge px-2 py-0.5 rounded-full text-[10px] font-bold">0</span></button>
+            <div class="p-3.5 space-y-2">
+                <button type="button" id="drawerBtnHome" class="nav-btn active w-full flex items-center gap-3 p-3 text-sm text-left" aria-current="page"><svg class="icon w-5 h-5" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-home"/></svg><span data-i18n="navHome">Trang chủ</span></button>
+                <button type="button" id="drawerBtnHistory" class="nav-btn w-full flex items-center justify-between p-3 text-sm text-left"><span class="flex items-center gap-3"><svg class="icon w-5 h-5" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-clock"/></svg><span data-i18n="navHistory">Lịch sử kiểm tra</span></span><span id="drawerHistoryBadge" class="nav-badge px-2 py-0.5 rounded-full text-[11px] font-bold">0</span></button>
             </div>
 
             <div class="mt-auto p-4 border-t border-theme surface-subtle text-xs">
-                <div class="flex items-center justify-between text-muted text-[11px] mb-1.5">
+                <div class="flex items-center justify-between text-muted text-[11px] mb-3">
                     <span data-i18n="historyStorageLabel">Dung lượng đã chiếm:</span>
                     <span id="drawerStorageUsage" class="font-mono font-medium text-body">0 KB</span>
                 </div>
-                <div class="w-full track-bar rounded-full h-1.5 mb-3 overflow-hidden"><div id="drawerStorageBar" class="bg-sky-600 h-1.5 rounded-full" style="width: 2%"></div></div>
                 <button type="button" id="drawerBtnClearHistory" class="btn btn-danger w-full py-1.5 px-3 text-[11px] font-medium"><svg class="icon w-3.5 h-3.5" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-trash"/></svg><span data-i18n="btnClearAllHistory">Xóa tất cả lịch sử</span></button>
             </div>
         </div>
@@ -483,16 +481,18 @@
     </div>
 
     <!-- scripts -->
-    <script src="/config.js?v=20"></script>
-    <script src="/js/i18n.js?v=20"></script>
-    <script src="/js/db.js?v=20"></script>
-    <script src="/js/presetStore.js?v=20"></script>
-    <script src="/js/api.js?v=20"></script>
-    <script src="/js/utils.js?v=20"></script>
-    <script src="/js/theme.js?v=20"></script>
-    <script src="/js/preview.js?v=20"></script>
-    <script src="/js/modals.js?v=20"></script>
-    <script src="/js/history.js?v=20"></script>
-    <script src="/js/app.js?v=20"></script>
+    <script src="/config.js?v=25"></script>
+    <script src="/js/i18n.js?v=25"></script>
+    <script src="/js/db.js?v=25"></script>
+    <script src="/js/presetStore.js?v=25"></script>
+    <script src="/js/api.js?v=25"></script>
+    <script src="/js/utils.js?v=25"></script>
+    <script src="/js/theme.js?v=25"></script>
+    <script src="/vendor/jszip.min.js?v=25"></script>
+    <script src="/vendor/docx-preview.min.js?v=25"></script>
+    <script src="/js/preview.js?v=25"></script>
+    <script src="/js/modals.js?v=25"></script>
+    <script src="/js/history.js?v=25"></script>
+    <script src="/js/app.js?v=25"></script>
 </body>
 </html>

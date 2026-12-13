@@ -139,7 +139,7 @@ const translations = {
         navHome: "Trang chủ",
         navHistory: "Lịch sử",
         navSettings: "Cài đặt",
-        pageTitle: "Kiểm tra Định dạng Tài liệu - Đại học Cần Thơ",
+        pageTitle: "Format Checker — Kiểm tra Định dạng Tài liệu",
 
         // preset unified selector and editor
         presetModalTitle: "Chọn Bộ Quy Chuẩn Định Dạng",
@@ -182,7 +182,7 @@ const translations = {
         presetSampleH4: "1.1.1.1. Tiêu đề cấp 4",
         presetSampleH5: "1.1.1.1.1. Tiêu đề cấp 5",
         presetSampleNormal: "Đoạn văn chính văn được trình bày thống nhất về phông chữ, cỡ chữ, giãn dòng và thụt đầu dòng để người dùng hình dung ngay bố cục thực tế của tài liệu.",
-        drawerOrgTitle: "Đại học Cần Thơ",
+        drawerOrgTitle: "Format Checker",
         drawerAppSubtitle: "Kiểm tra Định dạng Tài liệu",
 
         // settings modal
@@ -252,6 +252,7 @@ const translations = {
         // document preview panel
         previewHeaderTitle: "Xem trước văn bản (Trang A4)",
         previewHeaderHint: "Bấm vào bất kỳ lỗi nào bên phải để cuộn tới vị trí trên văn bản",
+        previewRenderingDocx: "Đang dựng bản xem trước văn bản...",
 
         // issues panel
         issuesHeaderTitle: "Chi tiết vấn đề phát hiện",
@@ -271,8 +272,6 @@ const translations = {
         historyBtnClearAll: "Xóa tất cả",
         historyStatTotal: "Tổng số tài liệu",
         historyStatStorage: "Bộ nhớ lưu trữ",
-        historyStatStatus: "Trạng thái lưu trữ",
-        historyStatLocalSafe: "Lưu an toàn trên trình duyệt",
         historyStorageLabel: "Dung lượng đã chiếm:",
         btnClearAllHistory: "Xóa tất cả lịch sử",
         btnClose: "Đóng",
@@ -359,7 +358,7 @@ const translations = {
         navHome: "Home",
         navHistory: "History",
         navSettings: "Settings",
-        pageTitle: "Academic Document Inspector - Can Tho University",
+        pageTitle: "Format Checker — Academic Document Inspector",
 
         // preset unified selector and editor
         presetModalTitle: "Select Formatting Preset",
@@ -402,7 +401,7 @@ const translations = {
         presetSampleH4: "1.1.1.1. Level 4 Heading",
         presetSampleH5: "1.1.1.1.1. Level 5 Heading",
         presetSampleNormal: "Body paragraphs follow uniform font family, size, line spacing, and first-line indentation rules so you can preview the real page layout immediately.",
-        drawerOrgTitle: "Can Tho University",
+        drawerOrgTitle: "Format Checker",
         drawerAppSubtitle: "Academic Document Inspector",
 
         // settings modal
@@ -472,6 +471,7 @@ const translations = {
         // document preview panel
         previewHeaderTitle: "Document Preview (A4 Canvas)",
         previewHeaderHint: "Click any issue card on the right to jump directly to its position",
+        previewRenderingDocx: "Rendering document preview...",
 
         // issues panel
         issuesHeaderTitle: "Detected Formatting Issues",
@@ -491,8 +491,6 @@ const translations = {
         historyBtnClearAll: "Clear All",
         historyStatTotal: "Total Documents",
         historyStatStorage: "Storage Used",
-        historyStatStatus: "Storage Status",
-        historyStatLocalSafe: "Safely stored in browser",
         historyStorageLabel: "Storage used:",
         btnClearAllHistory: "Clear All History",
         btnClose: "Close",
@@ -627,7 +625,7 @@ class I18nManager {
         if (this.wordTermLang === "en") return text;
 
         const placeholders = [];
-        let masked = String(text).replace(/'([^']*)'/g, (fullMatch, inner) => {
+        let masked = String(text).replace(/(?<!\w)'([^'\n]+)'(?!\w)/g, (fullMatch, inner) => {
             const idx = placeholders.length;
             if (Object.prototype.hasOwnProperty.call(WORD_TERM_QUOTED_TRANSLATABLE, inner)) {
                 placeholders.push(`'${WORD_TERM_QUOTED_TRANSLATABLE[inner]}'`);
@@ -713,9 +711,7 @@ class I18nManager {
     applyTranslations() {
         document.documentElement.lang = this.currentLang;
 
-        document.title = this.currentLang === "vi"
-            ? "Kiểm tra Định dạng Tài liệu - Đại học Cần Thơ"
-            : "Academic Document Inspector - Can Tho University";
+        document.title = this.t("pageTitle", "Format Checker");
 
         document.querySelectorAll("[data-i18n]").forEach((el) => {
             const key = el.getAttribute("data-i18n");

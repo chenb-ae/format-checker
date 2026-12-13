@@ -31,9 +31,14 @@ class MarginInspector:
                     else "PORTRAIT"
                 )
                 if actual_orient != expected_orient:
+                    is_localized_landscape = (
+                        len(doc.sections) > 1
+                        and actual_orient == "LANDSCAPE"
+                        and expected_orient == "PORTRAIT"
+                    )
                     issues.append(IssueItem(
                         category="PAGE_MARGIN",
-                        severity="ERROR",
+                        severity="WARNING" if is_localized_landscape else "ERROR",
                         code="PAGE_ORIENTATION_INVALID",
                         message=f"Phần {idx}: Hướng giấy là {actual_orient}, không đúng quy định {expected_orient}.",
                         expected=expected_orient,
@@ -67,7 +72,8 @@ class MarginInspector:
 
             top_cm = round(section.top_margin.cm, 2)
             bottom_cm = round(section.bottom_margin.cm, 2)
-            left_cm = round(section.left_margin.cm, 2)
+            gutter_cm = round(section.gutter.cm, 2) if section.gutter is not None else 0.0
+            left_cm = round(section.left_margin.cm + gutter_cm, 2)
             right_cm = round(section.right_margin.cm, 2)
 
             # left margin (binding edge)

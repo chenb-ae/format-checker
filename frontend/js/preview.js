@@ -1,8 +1,421 @@
-// A4 document preview, issues list, Tier 2 review badge, and citation verification panel
+// document preview (docx-preview with hidden JSZip markers and fallback), issues list, and citation verification panel
 
-function renderDocumentPreview(report, checkFormat = true) {
+const DOCX_W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const DOCX_MARKER_RE = /⟪FC_(P|T)_(\d+)⟫/g;
+let previewRenderEpoch = 0;
+
+function revokePreviewBlobUrls(container) {
+    if (!container) return;
+    container.querySelectorAll('img[src^="blob:"]').forEach((img) => {
+        try {
+            URL.revokeObjectURL(img.src);
+        } catch (e) {}
+    });
+}
+
+function buildIssueBadgesHtml(issues, isEn) {
+    return issues.map((iss) => {
+        const isErr = iss.severity === "ERROR";
+        const badgeCls = isErr ? "badge-soft-error" : "badge-soft-warning";
+        const codeLabel = isEn ? iss.code : (ISSUE_CODE_LABELS.vi[iss.code] || iss.code);
+        return `<span class="doc-issue-pill ${badgeCls}"><span class="doc-issue-dot ${isErr ? "bg-rose-500" : "bg-amber-500"}"></span>${escapeHtml(codeLabel)}</span>`;
+    }).join("");
+}
+
+function elementHasVisibleContent(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const tag = el.localName;
+    if (tag === "pPr" || tag === "bookmarkStart" || tag === "bookmarkEnd") return false;
+    if (tag === "hyperlink" || tag === "fldSimple" || tag === "sdt") return true;
+    // avoid placing markers after a standalone page-break run so breakPages keeps markers on the content page
+    const hasBreak = el.getElementsByTagNameNS(DOCX_W_NS, "br").length > 0;
+    const hasContent = (
+        el.getElementsByTagNameNS(DOCX_W_NS, "t").length > 0
+        || el.getElementsByTagNameNS(DOCX_W_NS, "drawing").length > 0
+        || el.getElementsByTagNameNS(DOCX_W_NS, "pict").length > 0
+        || el.getElementsByTagNameNS(DOCX_W_NS, "object").length > 0
+    );
+    if (hasBreak && !hasContent) return false;
+    return hasContent;
+}
+
+function insertHiddenMarkerRun(xmlDoc, pNode, markerText) {
+    const run = xmlDoc.createElementNS(DOCX_W_NS, "w:r");
+    const tNode = xmlDoc.createElementNS(DOCX_W_NS, "w:t");
+    tNode.textContent = markerText;
+    run.appendChild(tNode);
+
+    let lastContentChild = null;
+    for (let child = pNode.firstElementChild; child; child = child.nextElementSibling) {
+        if (elementHasVisibleContent(child)) {
+            lastContentChild = child;
+        }
+    }
+
+    if (lastContentChild) {
+        pNode.insertBefore(run, lastContentChild.nextSibling);
+        return;
+    }
+
+    const firstEl = pNode.firstElementChild;
+    if (firstEl && firstEl.localName === "pPr") {
+        pNode.insertBefore(run, firstEl.nextSibling);
+    } else {
+        pNode.insertBefore(run, pNode.firstChild);
+    }
+}
+
+function findFirstTableCellParagraph(xmlDoc, tblNode) {
+    let firstRow = null;
+    for (let child = tblNode.firstElementChild; child; child = child.nextElementSibling) {
+        if (child.localName === "tr") {
+            firstRow = child;
+            break;
+        }
+    }
+    if (!firstRow) return null;
+
+    let firstCell = null;
+    for (let child = firstRow.firstElementChild; child; child = child.nextElementSibling) {
+        if (child.localName === "tc") {
+            firstCell = child;
+            break;
+        }
+    }
+    if (!firstCell) return null;
+
+    for (let child = firstCell.firstElementChild; child; child = child.nextElementSibling) {
+        if (child.localName === "p") {
+            return child;
+        }
+    }
+    const createdP = xmlDoc.createElementNS(DOCX_W_NS, "w:p");
+    firstCell.appendChild(createdP);
+    return createdP;
+}
+
+// clone originalBlob into a temporary STORE-compressed blob with hidden paragraph/table markers
+async function buildMarkedDocxBlob(sourceBlob) {
+    const bytes = await sourceBlob.arrayBuffer();
+    const zip = await window.JSZip.loadAsync(bytes);
+    const docXmlFile = zip.file("word/document.xml");
+    if (!docXmlFile) {
+        throw new Error("Missing word/document.xml");
+    }
+
+    const xmlText = await docXmlFile.async("string");
+    const xmlDoc = new DOMParser().parseFromString(xmlText, "application/xml");
+    if (xmlDoc.getElementsByTagName("parsererror").length > 0) {
+        throw new Error("Failed to parse word/document.xml");
+    }
+
+    const body = xmlDoc.getElementsByTagNameNS(DOCX_W_NS, "body")[0] || xmlDoc.getElementsByTagName("w:body")[0];
+    if (!body) {
+        throw new Error("Missing w:body in word/document.xml");
+    }
+
+    // match backend python-docx indexing: 1-based direct <w:p> and <w:tbl> children of <w:body>
+    let pIdx = 0;
+    let tblIdx = 0;
+    for (let child = body.firstElementChild; child; child = child.nextElementSibling) {
+        if (child.localName === "p") {
+            pIdx += 1;
+            insertHiddenMarkerRun(xmlDoc, child, `⟪FC_P_${pIdx}⟫`);
+        } else if (child.localName === "tbl") {
+            tblIdx += 1;
+            const cellP = findFirstTableCellParagraph(xmlDoc, child);
+            if (cellP) {
+                insertHiddenMarkerRun(xmlDoc, cellP, `⟪FC_T_${tblIdx}⟫`);
+            }
+        }
+    }
+
+    const serialized = new XMLSerializer().serializeToString(xmlDoc);
+    zip.file("word/document.xml", serialized);
+    return zip.generateAsync({ type: "blob", compression: "STORE" });
+}
+
+// expand padding-inline-start past negative hanging indent so border-left never slices numbering or bullets
+function applyParagraphHighlightLayout(pEl, badgeWrap) {
+    const cs = window.getComputedStyle(pEl);
+    const origMargin = parseFloat(cs.marginLeft) || 0;
+    const origPad = parseFloat(cs.paddingLeft) || 0;
+    const origIndent = parseFloat(cs.textIndent) || 0;
+    const hang = origIndent < 0 ? Math.abs(origIndent) : 0;
+    const padBase = 10;
+    const extraPad = hang + padBase;
+    const inCell = Boolean(pEl.closest("td, th"));
+    const secEl = pEl.closest("section.docx");
+    const secPadLeft = secEl ? (parseFloat(window.getComputedStyle(secEl).paddingLeft) || 0) : 0;
+    const minMargin = inCell ? 0 : Math.min(0, -(secPadLeft - 6));
+    const newMargin = Math.max(minMargin, origMargin - extraPad);
+    const newPad = origPad + extraPad;
+
+    pEl.style.setProperty("margin-inline-start", `${newMargin}px`, "important");
+    pEl.style.setProperty("padding-inline-start", `${newPad}px`, "important");
+    if (badgeWrap && hang > 0) {
+        badgeWrap.style.setProperty("margin-inline-start", `${-hang}px`, "important");
+    }
+}
+
+// ensure each rendered page is tall enough to wrap absolute or wrapNone cover frames without vertical clipping
+function ensureSectionHeightsCoverPositioned(container) {
+    container.querySelectorAll("section.docx").forEach((sec) => {
+        const secRect = sec.getBoundingClientRect();
+        if (!secRect.height) return;
+        const padBottom = parseFloat(window.getComputedStyle(sec).paddingBottom) || 0;
+        let maxBottom = secRect.bottom;
+        sec.querySelectorAll('[style*="position"]').forEach((el) => {
+            const pos = el.style.position;
+            if (pos !== "absolute" && pos !== "relative") return;
+            const rect = el.getBoundingClientRect();
+            if (rect.height > 0 && rect.bottom > maxBottom) {
+                maxBottom = rect.bottom;
+            }
+            if (pos === "relative" && rect.height === 0 && el.firstElementChild) {
+                const childRect = el.firstElementChild.getBoundingClientRect();
+                if (childRect.bottom > maxBottom) {
+                    maxBottom = childRect.bottom;
+                }
+            }
+        });
+        const needed = Math.ceil(maxBottom - secRect.top + padBottom);
+        if (needed > secRect.height) {
+            sec.style.minHeight = `${needed}px`;
+        }
+    });
+}
+
+// bind DOM ids/highlights from hidden markers and strip every marker text node from UI
+function mapMarkersAndApplyIssues(container, paraIssueMap, tableIssueMap, isEn) {
+    const markerNodes = [];
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+        if (node.nodeValue && node.nodeValue.includes("⟪FC_")) {
+            markerNodes.push(node);
+        }
+    }
+
+    const mappedParas = new Map();
+    const mappedTables = new Map();
+
+    markerNodes.forEach((textNode) => {
+        const raw = textNode.nodeValue || "";
+        const parentEl = textNode.parentElement;
+        DOCX_MARKER_RE.lastIndex = 0;
+        let match;
+        while ((match = DOCX_MARKER_RE.exec(raw)) !== null) {
+            const kind = match[1];
+            const idx = parseInt(match[2], 10);
+            if (kind === "P") {
+                const pEl = parentEl ? parentEl.closest("p") : null;
+                if (pEl && container.contains(pEl) && !mappedParas.has(idx)) {
+                    mappedParas.set(idx, pEl);
+                }
+            } else if (kind === "T") {
+                const tblEl = parentEl ? parentEl.closest("table") : null;
+                if (tblEl && container.contains(tblEl) && !mappedTables.has(idx)) {
+                    mappedTables.set(idx, tblEl);
+                }
+            }
+        }
+
+        const cleaned = raw.replace(DOCX_MARKER_RE, "");
+        if (cleaned) {
+            textNode.nodeValue = cleaned;
+        } else {
+            textNode.remove();
+            if (parentEl && parentEl !== container && parentEl.tagName === "SPAN" && parentEl.childNodes.length === 0 && !parentEl.id) {
+                parentEl.remove();
+            }
+        }
+    });
+
+    mappedParas.forEach((pEl, pIdx) => {
+        pEl.id = `doc-elem-p-${pIdx}`;
+        pEl.dataset.paraIdx = String(pIdx);
+        const pIssues = paraIssueMap[pIdx] || [];
+        if (pIssues.length === 0) return;
+
+        const hasError = pIssues.some((i) => i.severity === "ERROR");
+        const badgeWrap = document.createElement("span");
+        badgeWrap.className = "doc-issue-badges";
+        badgeWrap.innerHTML = buildIssueBadgesHtml(pIssues, isEn);
+
+        applyParagraphHighlightLayout(pEl, badgeWrap);
+        pEl.classList.add(hasError ? "doc-has-error" : "doc-has-warning");
+        pEl.appendChild(badgeWrap);
+    });
+
+    mappedTables.forEach((tblEl, tblIdx) => {
+        tblEl.id = `doc-elem-tbl-${tblIdx}`;
+        tblEl.dataset.tableIdx = String(tblIdx);
+        const tIssues = tableIssueMap[tblIdx] || [];
+        if (tIssues.length === 0) return;
+
+        const hasError = tIssues.some((i) => i.severity === "ERROR");
+        tblEl.classList.add(hasError ? "doc-has-error" : "doc-has-warning");
+
+        const badgeWrap = document.createElement("div");
+        badgeWrap.className = "doc-issue-badges";
+        badgeWrap.innerHTML = buildIssueBadgesHtml(tIssues, isEn);
+        tblEl.insertAdjacentElement("afterend", badgeWrap);
+    });
+}
+
+function renderFallbackDocumentPreview(previewContainer, report, paraIssueMap, tableIssueMap, isEn) {
+    previewContainer.className = "document-a4-sheet space-y-3.5";
+    previewContainer.innerHTML = "";
+
+    const elements = report.preview_elements || [];
+
+    if (elements.length === 0) {
+        previewContainer.innerHTML = `
+            <div class="text-center py-20 text-slate-400">
+                <p>${isEn ? "Document preview is empty." : "Không có nội dung để hiển thị."}</p>
+            </div>
+        `;
+        return;
+    }
+
+    let lastSectionIdx = 0;
+
+    elements.forEach((item) => {
+        const currSec = item.section_index || 1;
+        if (currSec !== lastSectionIdx) {
+            lastSectionIdx = currSec;
+            const secDiv = document.createElement("div");
+            secDiv.className = "my-5 py-1.5 px-3 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-between text-[11px] font-semibold text-slate-600";
+            const isCover = Boolean(item.is_cover);
+            secDiv.innerHTML = `
+                <div class="flex items-center gap-2">
+                    <span class="px-1.5 py-0.5 rounded bg-slate-200 text-[10px] font-bold text-slate-700">SECTION ${currSec}</span>
+                    <span>${isCover ? (isEn ? "Cover Page (Protected)" : "Trang bìa (Được bảo vệ)") : (isEn ? `Section ${currSec}` : `Phần ${currSec}`)}</span>
+                </div>
+                <span class="text-[10px] text-slate-500">${isCover ? (isEn ? "Protected cover" : "Bỏ qua kiểm tra") : (isEn ? "Document Body" : "Nội dung văn bản")}</span>
+            `;
+            previewContainer.appendChild(secDiv);
+        }
+
+        if (item.element_type === "table") {
+            const tblWrap = document.createElement("div");
+            tblWrap.id = `doc-elem-tbl-${item.table_index}`;
+            tblWrap.className = "my-4 transition-all";
+
+            const tIssues = tableIssueMap[item.table_index] || [];
+            const hasTableErr = tIssues.some((i) => i.severity === "ERROR");
+            const borderAccent = tIssues.length > 0 ? (hasTableErr ? "doc-has-error" : "doc-has-warning") : "";
+
+            let tableHtml = `<div class="${borderAccent}"><table class="academic-preview-table">`;
+
+            if (item.table_headers && item.table_headers.length > 0) {
+                tableHtml += `<thead><tr>`;
+                item.table_headers.forEach((h) => {
+                    tableHtml += `<th>${escapeHtml(h || "—")}</th>`;
+                });
+                tableHtml += `</tr></thead>`;
+            }
+
+            if (item.table_rows && item.table_rows.length > 0) {
+                tableHtml += `<tbody>`;
+                item.table_rows.forEach((row) => {
+                    tableHtml += `<tr>`;
+                    row.forEach((c) => {
+                        tableHtml += `<td>${escapeHtml(c || "")}</td>`;
+                    });
+                    tableHtml += `</tr>`;
+                });
+                tableHtml += `</tbody>`;
+            }
+
+            tableHtml += `</table></div>`;
+            if (tIssues.length > 0) {
+                tableHtml += `<div class="doc-issue-badges">${buildIssueBadgesHtml(tIssues, isEn)}</div>`;
+            }
+            tblWrap.innerHTML = tableHtml;
+            previewContainer.appendChild(tblWrap);
+            return;
+        }
+
+        const pElem = document.createElement("div");
+        pElem.id = `doc-elem-p-${item.index}`;
+        pElem.dataset.paraIdx = item.index;
+
+        const pIssues = paraIssueMap[item.index] || [];
+        const hasError = pIssues.some((i) => i.severity === "ERROR");
+        const hasWarning = pIssues.some((i) => i.severity === "WARNING");
+
+        let borderClass = "";
+        if (hasError) borderClass = "doc-has-error";
+        else if (hasWarning) borderClass = "doc-has-warning";
+
+        let alignClass = "text-justify";
+        if (item.alignment === "LEFT") alignClass = "text-left";
+        else if (item.alignment === "CENTER") alignClass = "text-center";
+        else if (item.alignment === "RIGHT") alignClass = "text-right";
+
+        let typographyStyle = `text-xs sm:text-sm text-slate-900 ${alignClass} leading-relaxed mb-2.5`;
+
+        if (item.is_heading) {
+            if (item.heading_level === 1) {
+                const h1Align = item.alignment === "LEFT" ? "text-left" : "text-center";
+                typographyStyle = `font-bold text-sm sm:text-base text-slate-950 uppercase tracking-wide mt-6 mb-2.5 pb-1 border-b border-slate-300 ${h1Align}`;
+            } else if (item.heading_level === 2) {
+                const h2Align = item.alignment === "CENTER" ? "text-center" : "text-left";
+                typographyStyle = `font-bold text-xs sm:text-sm text-slate-900 mt-4 mb-2 ${h2Align}`;
+            } else {
+                const h3Align = item.alignment === "CENTER" ? "text-center" : "text-left";
+                typographyStyle = `font-semibold text-xs text-slate-800 mt-3 mb-1.5 ${h3Align}`;
+            }
+        } else if (item.is_caption) {
+            const capAlign = item.alignment === "LEFT" ? "text-left" : "text-center";
+            typographyStyle = `text-xs italic ${capAlign} font-semibold text-slate-700 my-2`;
+        } else if (item.is_toc_or_figure_list) {
+            typographyStyle = "text-xs sm:text-sm text-slate-800 my-1 font-normal text-left";
+        }
+
+        if (item.is_cover) {
+            pElem.classList.add("opacity-80");
+        }
+
+        pElem.className = `${borderClass} ${typographyStyle} transition-all relative group`;
+
+        let contentHtml = "";
+        if (item.is_toc_or_figure_list && item.text.includes("\t")) {
+            const parts = item.text.split("\t");
+            const leftPart = parts[0].trim();
+            const rightPart = parts.slice(1).join(" ").trim();
+            contentHtml = `
+                <div class="flex items-baseline justify-between w-full gap-2">
+                    <span class="shrink-0 max-w-[80%]">${escapeHtml(leftPart)}</span>
+                    <span class="flex-1 border-b border-dotted border-slate-300 min-w-[20px] mb-1"></span>
+                    <span class="shrink-0 font-medium text-slate-600 text-right">${escapeHtml(rightPart)}</span>
+                </div>
+            `;
+        } else {
+            contentHtml = `<span class="flex-1 break-words">${escapeHtml(item.text)}</span>`;
+        }
+
+        pElem.innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+                ${contentHtml}
+                <span class="text-[10px] text-slate-400 font-mono select-none opacity-40 group-hover:opacity-100 shrink-0">#${item.index}</span>
+            </div>
+            ${pIssues.length > 0 ? `<div class="doc-issue-badges">${buildIssueBadgesHtml(pIssues, isEn)}</div>` : ""}
+        `;
+
+        previewContainer.appendChild(pElem);
+    });
+}
+
+async function renderDocumentPreview(report, checkFormat = true) {
+    const epoch = ++previewRenderEpoch;
     const previewContainer = document.getElementById("documentPreviewContent");
     const marginDiagContainer = document.getElementById("previewMarginDiagnostic");
+    if (!previewContainer || !marginDiagContainer) return;
+
+    revokePreviewBlobUrls(previewContainer);
     previewContainer.innerHTML = "";
     marginDiagContainer.innerHTML = "";
 
@@ -79,7 +492,7 @@ function renderDocumentPreview(report, checkFormat = true) {
                     <div class="space-y-1.5 text-xs text-body">${sectionsHtml}</div>
                 </div>
             `;
-            marginDiagContainer.className = "margin-diag-bar";
+            marginDiagContainer.className = "margin-diag-bar max-w-[820px] mx-auto mb-3 px-3 py-2 rounded text-[11px] flex items-center justify-between";
         } else {
             marginDiagContainer.innerHTML = `
                 <div class="flex items-center gap-2">
@@ -88,7 +501,7 @@ function renderDocumentPreview(report, checkFormat = true) {
                 </div>
                 <span class="text-[11px] text-subtle hidden md:inline shrink-0">${isEn ? `Standard ${escapeHtml(paperSize)} Page` : `Trang chuẩn ${escapeHtml(paperSize)}`}</span>
             `;
-            marginDiagContainer.className = "margin-diag-bar is-valid";
+            marginDiagContainer.className = "margin-diag-bar is-valid max-w-[820px] mx-auto mb-3 px-3 py-1.5 rounded text-[11px] flex items-center justify-between";
         }
     }
 
@@ -107,157 +520,51 @@ function renderDocumentPreview(report, checkFormat = true) {
         }
     });
 
-    const elements = report.preview_elements || [];
+    const sourceBlob = currentInspection && currentInspection.originalBlob;
+    const canUseDocxPreview = Boolean(sourceBlob && window.JSZip && window.docx && typeof window.docx.renderAsync === "function");
 
-    if (elements.length === 0) {
-        previewContainer.innerHTML = `
-            <div class="text-center py-20 text-slate-400">
-                <p>${isEn ? "Document preview is empty." : "Không có nội dung để hiển thị."}</p>
-            </div>
-        `;
+    if (!canUseDocxPreview) {
+        renderFallbackDocumentPreview(previewContainer, report, paraIssueMap, tableIssueMap, isEn);
         return;
     }
 
-    let lastSectionIdx = 0;
+    previewContainer.className = "docx-preview-host";
+    const loadingText = window.i18n
+        ? window.i18n.t("previewRenderingDocx", isEn ? "Rendering document preview..." : "Đang dựng bản xem trước văn bản...")
+        : (isEn ? "Rendering document preview..." : "Đang dựng bản xem trước văn bản...");
+    previewContainer.innerHTML = `<div class="card rounded-lg text-center py-16 text-xs text-muted">${escapeHtml(loadingText)}</div>`;
 
-    elements.forEach((item) => {
-        const currSec = item.section_index || 1;
-        if (currSec !== lastSectionIdx) {
-            lastSectionIdx = currSec;
-            const secDiv = document.createElement("div");
-            secDiv.className = "my-5 py-1.5 px-3 rounded-lg bg-slate-100 dark:bg-[#18181B] border border-slate-200 dark:border-[#27272A] flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-[#A1A1AA]";
-            const isCover = Boolean(item.is_cover);
-            secDiv.innerHTML = `
-                <div class="flex items-center gap-2">
-                    <span class="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-[#27272A] text-[10px] font-bold text-slate-700 dark:text-[#E4E4E7]">SECTION ${currSec}</span>
-                    <span>${isCover ? (isEn ? "Cover Page (Protected)" : "Trang bìa (Được bảo vệ)") : (isEn ? `Section ${currSec}` : `Phần ${currSec}`)}</span>
-                </div>
-                <span class="text-[10px] text-slate-400 dark:text-[#71717A]">${isCover ? (isEn ? "Protected cover" : "Bỏ qua kiểm tra") : (isEn ? "Document Body" : "Nội dung văn bản")}</span>
-            `;
-            previewContainer.appendChild(secDiv);
-        }
+    try {
+        const markedBlob = await buildMarkedDocxBlob(sourceBlob);
+        if (epoch !== previewRenderEpoch) return;
 
-        if (item.element_type === "table") {
-            const tblWrap = document.createElement("div");
-            tblWrap.id = `doc-elem-tbl-${item.table_index}`;
-            tblWrap.className = "my-4 transition-all";
-
-            const hasTableIssue = tableIssueMap[item.table_index] && tableIssueMap[item.table_index].length > 0;
-            const borderAccent = hasTableIssue ? "doc-has-error" : "";
-
-            let tableHtml = `<div class="${borderAccent}"><table class="academic-preview-table">`;
-
-            if (item.table_headers && item.table_headers.length > 0) {
-                tableHtml += `<thead><tr>`;
-                item.table_headers.forEach((h) => {
-                    tableHtml += `<th>${escapeHtml(h || "—")}</th>`;
-                });
-                tableHtml += `</tr></thead>`;
-            }
-
-            if (item.table_rows && item.table_rows.length > 0) {
-                tableHtml += `<tbody>`;
-                item.table_rows.forEach((row) => {
-                    tableHtml += `<tr>`;
-                    row.forEach((c) => {
-                        tableHtml += `<td>${escapeHtml(c || "")}</td>`;
-                    });
-                    tableHtml += `</tr>`;
-                });
-                tableHtml += `</tbody>`;
-            }
-
-            tableHtml += `</table></div>`;
-            tblWrap.innerHTML = tableHtml;
-            previewContainer.appendChild(tblWrap);
+        previewContainer.innerHTML = "";
+        await window.docx.renderAsync(markedBlob, previewContainer, null, {
+            className: "docx",
+            inWrapper: true,
+            ignoreWidth: true,
+            ignoreHeight: false,
+            breakPages: true,
+            experimental: true,
+            renderHeaders: true,
+            renderFooters: true,
+            renderFootnotes: true,
+            renderEndnotes: true,
+            useBase64URL: false
+        });
+        if (epoch !== previewRenderEpoch) {
+            revokePreviewBlobUrls(previewContainer);
             return;
         }
 
-        const pElem = document.createElement("div");
-        pElem.id = `doc-elem-p-${item.index}`;
-        pElem.dataset.paraIdx = item.index;
-
-        const pIssues = paraIssueMap[item.index] || [];
-        const hasError = pIssues.some((i) => i.severity === "ERROR");
-        const hasWarning = pIssues.some((i) => i.severity === "WARNING");
-
-        let borderClass = "";
-        if (hasError) borderClass = "doc-has-error";
-        else if (hasWarning) borderClass = "doc-has-warning";
-
-        let alignClass = "text-justify";
-        if (item.alignment === "LEFT") alignClass = "text-left";
-        else if (item.alignment === "CENTER") alignClass = "text-center";
-        else if (item.alignment === "RIGHT") alignClass = "text-right";
-
-        let typographyStyle = `text-xs sm:text-sm text-slate-900 ${alignClass} leading-relaxed mb-2.5`;
-
-        if (item.is_heading) {
-            if (item.heading_level === 1) {
-                const h1Align = item.alignment === "LEFT" ? "text-left" : "text-center";
-                typographyStyle = `font-bold text-sm sm:text-base text-slate-950 uppercase tracking-wide mt-6 mb-2.5 pb-1 border-b border-slate-300 dark:border-[#27272A] ${h1Align}`;
-            } else if (item.heading_level === 2) {
-                const h2Align = item.alignment === "CENTER" ? "text-center" : "text-left";
-                typographyStyle = `font-bold text-xs sm:text-sm text-slate-900 mt-4 mb-2 ${h2Align}`;
-            } else {
-                const h3Align = item.alignment === "CENTER" ? "text-center" : "text-left";
-                typographyStyle = `font-semibold text-xs text-slate-800 mt-3 mb-1.5 ${h3Align}`;
-            }
-        } else if (item.is_caption) {
-            const capAlign = item.alignment === "LEFT" ? "text-left" : "text-center";
-            typographyStyle = `text-xs italic ${capAlign} font-semibold text-slate-700 my-2`;
-        } else if (item.is_toc_or_figure_list || item.text.includes("\t")) {
-            typographyStyle = "text-xs sm:text-sm text-slate-800 my-1 font-normal text-left";
-        }
-
-        if (item.is_cover) {
-            pElem.classList.add("opacity-80");
-        }
-
-        pElem.className = `${borderClass} ${typographyStyle} transition-all relative group`;
-
-        let contentHtml = "";
-        if ((item.is_toc_or_figure_list || item.text.includes("\t")) && item.text.includes("\t")) {
-            const parts = item.text.split("\t");
-            const leftPart = parts[0].trim();
-            const rightPart = parts.slice(1).join(" ").trim();
-            contentHtml = `
-                <div class="flex items-baseline justify-between w-full gap-2">
-                    <span class="shrink-0 max-w-[80%]">${escapeHtml(leftPart)}</span>
-                    <span class="flex-1 border-b border-dotted border-slate-300 dark:border-[#3F3F46] min-w-[20px] mb-1"></span>
-                    <span class="shrink-0 font-medium text-slate-600 dark:text-[#A1A1AA] text-right">${escapeHtml(rightPart)}</span>
-                </div>
-            `;
-        } else {
-            contentHtml = `<span class="flex-1 break-words">${escapeHtml(item.text)}</span>`;
-        }
-
-        pElem.innerHTML = `
-            <div class="flex items-start justify-between gap-2">
-                ${contentHtml}
-                <span class="text-[10px] text-slate-400 font-mono select-none opacity-40 group-hover:opacity-100 shrink-0">#${item.index}</span>
-            </div>
-            ${
-                pIssues.length > 0
-                    ? `<div class="mt-1 flex flex-wrap gap-1">
-                        ${pIssues
-                            .map((iss) => {
-                                const isErr = iss.severity === "ERROR";
-                                const badgeCls = isErr ? "badge-soft-error" : "badge-soft-warning";
-                                const codeLabel = isEn ? iss.code : (ISSUE_CODE_LABELS.vi[iss.code] || iss.code);
-                                return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${badgeCls}">
-                                    <span class="w-1.5 h-1.5 rounded-full ${isErr ? "bg-rose-500" : "bg-amber-500"}"></span>
-                                    ${escapeHtml(codeLabel)}
-                                </span>`;
-                            })
-                            .join("")}
-                    </div>`
-                    : ""
-            }
-        `;
-
-        previewContainer.appendChild(pElem);
-    });
+        mapMarkersAndApplyIssues(previewContainer, paraIssueMap, tableIssueMap, isEn);
+        ensureSectionHeightsCoverPositioned(previewContainer);
+    } catch (err) {
+        if (epoch !== previewRenderEpoch) return;
+        console.warn("docx-preview failed, falling back to structured preview:", err);
+        revokePreviewBlobUrls(previewContainer);
+        renderFallbackDocumentPreview(previewContainer, report, paraIssueMap, tableIssueMap, isEn);
+    }
 }
 
 function renderIssuesList(issues) {
@@ -329,10 +636,11 @@ function renderIssuesList(issues) {
             ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-zinc-200/80 text-zinc-700 dark:bg-[#27272A] dark:text-[#D4D4D8]">${window.i18n ? window.i18n.t("issueNeedsReviewBadge") : (isEn ? "Inferred • Needs Review" : "Suy đoán • Cần kiểm tra")}</span>`
             : "";
 
+        const rawActualCodes = new Set(["HEADING_CASE_INVALID", "HEADING_UNNUMBERED_SECTION_HAS_PREFIX", "TYPOGRAPHY_FONT_INVALID", "HEADING_FONT_INVALID"]);
         const localize = (txt) => (window.i18n ? window.i18n.localizeWordTerms(txt) : txt);
         const msgText = localize(issue.message);
         const expectedText = localize(String(issue.expected));
-        const actualText = localize(String(issue.actual));
+        const actualText = rawActualCodes.has(issue.code) ? String(issue.actual) : localize(String(issue.actual));
         const suggestionText = issue.suggestion ? localize(issue.suggestion) : "";
 
         card.innerHTML = `
@@ -392,7 +700,7 @@ function renderIssuesList(issues) {
 
 // scroll preview container to target element without scrolling outer viewport
 function jumpToIssueLocation(issue) {
-    if (window.switchToPreviewTab && window.innerWidth < 1024) {
+    if (window.switchToPreviewTab && window.innerWidth < DUAL_PANE_MIN_WIDTH) {
         window.switchToPreviewTab();
     }
 

@@ -8,7 +8,7 @@ from backend.app.services.docx_parser.style_extractor import (
     get_effective_font_name,
     get_effective_font_size,
     get_effective_alignment,
-    get_effective_line_spacing,
+    get_effective_line_spacing_detail,
     get_effective_spacing_before,
     get_effective_spacing_after,
     get_effective_first_line_indent,
@@ -54,7 +54,11 @@ class TypographyInspector:
             return True
 
         # captions, titles, and placeholders
-        if re.match(r"^(Bảng\s+\d+|Hình\s+\d+|Table\s+\d+|Figure\s+\d+|BÁO CÁO|ĐƠN VỊ ĐÀO TẠO|Nguồn:|Source:|TÀI LIỆU THAM KHẢO|REFERENCES|BIBLIOGRAPHY|\[---|---)", text_strip, re.IGNORECASE):
+        if re.match(
+            r"^(?:(?i:Bảng|Hình|Table|Figure|Biểu\s+đồ|Đồ\s+thị|Sơ\s+đồ|Chart)\s+(?:\d+|[IVXLCDM]+(?=[\s:\.\-–—]|$))|"
+            r"(?i:BÁO CÁO|ĐƠN VỊ ĐÀO TẠO|Nguồn:|Source:|TÀI LIỆU THAM KHẢO|REFERENCES|BIBLIOGRAPHY|\[---|---))",
+            text_strip,
+        ):
             return True
 
         # drawing or picture nodes
@@ -76,15 +80,17 @@ class TypographyInspector:
         in_bibliography = False
         if doc_struct is not None:
             cover_set = set(doc_struct.cover_page_paragraphs)
+            unassigned_p_set = {u["paragraph_index"] for u in doc_struct.unassigned_headings}
         else:
             _, cover_set = StructureExtractor.detect_sections_and_cover(doc)
+            unassigned_p_set = set()
         strip_prefix_pattern = re.compile(
             r"^((?:CHƯƠNG|CHAPTER|PHẦN|PART|SECTION)\s+(?:[IVXLCDM]+|\d+)\s*[:\.\-–—]?|\d+(\.\d+)*\s*[:\.\-–—]?)\s*",
             re.IGNORECASE
         )
 
         for idx, p in enumerate(doc.paragraphs, start=1):
-            if idx in cover_set:
+            if idx in cover_set or idx in unassigned_p_set:
                 continue
 
             text_strip = get_visible_text(p._p).strip()
@@ -156,7 +162,7 @@ class TypographyInspector:
                             suggestion=f"Vào Home → Paragraph → Spacing After: đặt {rule.space_after_pt} pt (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
                         ))
 
-                    if rule.first_line_indent_cm > 0:
+                    if rule.first_line_indent_cm >= 0:
                         fli = get_effective_first_line_indent(p)
                         if abs(fli - rule.first_line_indent_cm) > rule.indent_tolerance_cm:
                             issues.append(IssueItem(
@@ -170,9 +176,23 @@ class TypographyInspector:
                                 suggestion=f"Vào Home → Paragraph → First Line Indent: đặt {rule.first_line_indent_cm} cm (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
                             ))
 
-            # line spacing check
-            line_spacing = get_effective_line_spacing(p)
-            if abs(line_spacing - rule.line_spacing_value) > rule.line_spacing_tolerance:
+            # line spacing check (supports both multiple 'lines' and exact/atLeast 'pt')
+            line_spacing, ls_unit = get_effective_line_spacing_detail(p)
+            if ls_unit == "pt":
+                exp_pt = round(rule.font_size_pt * rule.line_spacing_value, 1)
+                tol_pt = round(rule.font_size_pt * rule.line_spacing_tolerance + 1.0, 1)
+                if abs(line_spacing - exp_pt) > tol_pt:
+                    issues.append(IssueItem(
+                        category="TYPOGRAPHY",
+                        severity="ERROR",
+                        code="TYPOGRAPHY_LINE_SPACING_INVALID",
+                        message=f"Dãn dòng đoạn văn đang đặt cố định {line_spacing}pt, không khớp quy định {rule.line_spacing_value} lines.",
+                        expected=f"{rule.line_spacing_value} lines (±{rule.line_spacing_tolerance})",
+                        actual=f"{line_spacing} pt",
+                        location=LocationInfo(paragraph_index=idx, snippet=snippet),
+                        suggestion=f"Vào Home → Paragraph → Line Spacing: chuyển sang Multiple {rule.line_spacing_value} (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
+                    ))
+            elif abs(line_spacing - rule.line_spacing_value) > rule.line_spacing_tolerance:
                 issues.append(IssueItem(
                     category="TYPOGRAPHY",
                     severity="ERROR",

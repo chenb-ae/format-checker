@@ -11,7 +11,8 @@ from backend.app.services.docx_parser.style_extractor import (
     get_effective_bold,
     get_effective_italic,
     is_effectively_all_caps,
-    get_visible_text
+    get_visible_text,
+    is_toc_or_index_entry
 )
 
 class HeadingInspector:
@@ -110,9 +111,9 @@ class HeadingInspector:
         prev_chapter_kw: str = "Chương"
         is_chapter_roman: bool = False
 
-        # section-scoped subheadings: (section_index, parent_prefix) -> {sub_idx: paragraph_index}
-        seen_subheadings: Dict[tuple, Dict[int, int]] = {}
-        prev_subheading: Dict[tuple, Optional[int]] = {}
+        # subheadings keyed by parent_prefix so section breaks (e.g. landscape tables) do not reset sequence
+        seen_subheadings: Dict[str, Dict[int, int]] = {}
+        prev_subheading: Dict[str, Optional[int]] = {}
 
         for item in combined_headings:
             text_strip = item["text"].strip()
@@ -235,7 +236,7 @@ class HeadingInspector:
                 if parts[-1].isdigit():
                     sec_idx_num = int(parts[-1])
                     parent_prefix = ".".join(parts[:-1])
-                    scope_key = (sec_idx, parent_prefix)
+                    scope_key = parent_prefix
 
                     if scope_key not in seen_subheadings:
                         seen_subheadings[scope_key] = {}
@@ -344,7 +345,18 @@ class HeadingInspector:
 
         # flag missing outline when > 50 paragraphs have zero headings
         if structure.total_paragraphs_count > 50 and len(structure.all_headings) == 0:
-            snippet = get_visible_text(doc.paragraphs[0])[:80] if doc.paragraphs else ""
+            cover_set = set(structure.cover_page_paragraphs)
+            anchor_idx = 1
+            snippet = ""
+            for idx_p, p_item in enumerate(doc.paragraphs, start=1):
+                vis = get_visible_text(p_item._p).strip()
+                if not vis or idx_p in cover_set or is_toc_or_index_entry(p_item, vis):
+                    continue
+                anchor_idx = idx_p
+                snippet = vis[:80]
+                break
+            if not snippet and doc.paragraphs:
+                snippet = get_visible_text(doc.paragraphs[0]._p).strip()[:80]
             issues.append(IssueItem(
                 category="HEADING",
                 severity="ERROR",
@@ -356,7 +368,7 @@ class HeadingInspector:
                 ),
                 expected="Sử dụng Styles (Heading 1, Heading 2, Heading 3) cho các tiêu đề",
                 actual="Không có đoạn văn nào dùng Heading (tất cả là Normal hoặc chữ thường)",
-                location=LocationInfo(paragraph_index=1, snippet=snippet),
+                location=LocationInfo(paragraph_index=anchor_idx, snippet=snippet),
                 suggestion="Vào Home → Styles: gán Heading 1 cho tên chương, Heading 2 cho mục 1.1, Heading 3 cho mục 1.1.1 để tạo dàn ý chuẩn.",
                 fixable=False
             ))
@@ -475,6 +487,34 @@ class HeadingInspector:
                     fixable=False
                 ))
 
+        # non-adjacent skipped hierarchy levels (e.g. Heading 1 -> body -> Heading 3)
+        reported_skipped_p = {
+            adj["paragraph_index"]
+            for adj in structure.adjacent_heading_issues
+            if adj.get("type") == "SKIPPED_LEVEL"
+        }
+        for viol in structure.hierarchy_violations:
+            if viol.get("type") != "SKIPPED_LEVEL":
+                continue
+            p_idx = viol["paragraph_index"]
+            if p_idx in reported_skipped_p:
+                continue
+            text_snippet = viol["text"][:80]
+            issues.append(IssueItem(
+                category="HEADING",
+                severity="WARNING",
+                code="HEADING_HIERARCHY_SKIPPED_LEVEL",
+                message=(
+                    f"Phân cấp tiêu đề bị nhảy cấp: từ Cấp {viol['parent_level']} "
+                    f"nhảy trực tiếp lên Cấp {viol['current_level']} ('{text_snippet[:50]}')."
+                ),
+                expected=f"Cấp nối tiếp (Cấp {viol['parent_level'] + 1})",
+                actual=f"Cấp {viol['current_level']}",
+                location=LocationInfo(paragraph_index=p_idx, snippet=text_snippet),
+                suggestion=f"Điều chỉnh cấp đề mục để nối tiếp sau Cấp {viol['parent_level'] + 1}.",
+                fixable=False
+            ))
+
         # formatting checks on styled headings
         heading_rules_map: Dict[int, HeadingLevelRule] = {}
         for h in config.headings:
@@ -562,7 +602,8 @@ class HeadingInspector:
                     continue
                 if not reported_h_font:
                     font_name = get_effective_font_name(run, p, doc)
-                    if font_name not in rule.font_family:
+                    allowed_h_fonts_lower = {f.lower() for f in rule.font_family}
+                    if font_name.lower() not in allowed_h_fonts_lower:
                         issues.append(IssueItem(
                             category="HEADING",
                             severity="ERROR",

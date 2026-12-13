@@ -104,11 +104,12 @@ class InspectorOrchestrator:
 
         passed = (total_errors == 0)
 
-        # build preview elements for A4 canvas
+        # build preview elements for fallback canvas
         preview_elements = []
         body_elements = list(doc._body._element)
         p_idx = 0
         tbl_idx = 0
+        curr_sec = 1
         para_sec_map = doc_struct.paragraph_section_map
         cover_set = set(doc_struct.cover_page_paragraphs)
 
@@ -118,24 +119,27 @@ class InspectorOrchestrator:
                 if p_idx <= len(doc.paragraphs):
                     p = doc.paragraphs[p_idx - 1]
                     txt = get_visible_text(p._p).strip()
-                    if txt:
+                    has_visual = bool(p._p.xpath('.//w:drawing') or p._p.xpath('.//w:pict'))
+                    sec_idx = para_sec_map.get(p_idx, curr_sec)
+                    if txt or has_visual:
                         style_name = safe_style_name(p, "Normal")
                         m_level = re.match(r"^heading\s*(\d+)$", style_name, re.IGNORECASE)
-                        is_heading = bool(m_level)
-                        heading_level = int(m_level.group(1)) if m_level else 0
+                        is_heading = bool(m_level) if txt else False
+                        heading_level = int(m_level.group(1)) if is_heading else 0
 
-                        sec_idx = para_sec_map.get(p_idx, 1)
                         is_cover = (p_idx in cover_set)
                         align = get_effective_alignment(p)
 
                         style_lower = style_name.lower()
                         is_toc_or_fig = bool(
-                            style_lower.startswith(("table of figures", "toc")) or
-                            re.search(r"(\.{3,}|\t)\s*\d+$", txt)
+                            txt and (
+                                style_lower.startswith(("table of figures", "toc"))
+                                or re.search(r"(\.{3,}|\t)\s*\d+$", txt)
+                            )
                         )
 
                         is_caption = False
-                        if not is_toc_or_fig and not is_cover:
+                        if txt and not is_toc_or_fig and not is_cover:
                             if style_lower == "caption" or (
                                 bool(re.match(r"^(bảng|table|hình|figure|biểu đồ|đồ thị|sơ đồ)\s+", txt, re.IGNORECASE)) and
                                 not is_heading
@@ -145,7 +149,7 @@ class InspectorOrchestrator:
                         preview_elements.append(DocumentPreviewElement(
                             index=p_idx,
                             element_type="paragraph",
-                            text=txt,
+                            text=txt if txt else "[Hình ảnh / Sơ đồ]",
                             style_name=style_name,
                             is_heading=is_heading,
                             heading_level=heading_level,
@@ -155,6 +159,8 @@ class InspectorOrchestrator:
                             is_cover=is_cover,
                             is_toc_or_figure_list=is_toc_or_fig
                         ))
+                    if p._p.xpath('.//w:sectPr'):
+                        curr_sec = sec_idx + 1
             elif elem.tag.endswith('tbl'):
                 tbl_idx += 1
                 if tbl_idx <= len(doc.tables):
@@ -165,14 +171,13 @@ class InspectorOrchestrator:
                         headers = [c.text.strip() for c in tbl.rows[0].cells]
                     for r in tbl.rows[1:6]:
                         rows_data.append([c.text.strip() for c in r.cells])
-                    current_sec = para_sec_map.get(p_idx, 1) if p_idx > 0 else 1
                     preview_elements.append(DocumentPreviewElement(
                         index=tbl_idx,
                         element_type="table",
                         table_index=tbl_idx,
                         table_headers=headers,
                         table_rows=rows_data,
-                        section_index=current_sec
+                        section_index=curr_sec
                     ))
 
         report = InspectionReport(

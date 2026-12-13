@@ -12,7 +12,11 @@ from backend.app.models.report_models import (
     VerifiedSourceItem,
     CitationVerificationReport
 )
-from backend.app.services.docx_parser.style_extractor import get_visible_text, is_toc_or_index_entry
+from backend.app.services.docx_parser.style_extractor import (
+    get_visible_text,
+    is_toc_or_index_entry,
+    extract_sdt_bibliography,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +43,7 @@ class CitationSourceVerifier:
 
     def __init__(self, user_agent: Optional[str] = None):
         if user_agent is None:
-            mailto = os.getenv("CROSSREF_MAILTO", "formatcheck@ctu.edu.vn").strip() or "formatcheck@ctu.edu.vn"
+            mailto = os.getenv("CROSSREF_MAILTO", "contact@formatcheck.me").strip() or "contact@formatcheck.me"
             user_agent = f"DocxInspector/1.0 (mailto:{mailto})"
         self.headers = {"User-Agent": user_agent}
         self.max_concurrency = 5
@@ -346,7 +350,13 @@ class CitationSourceVerifier:
                 break
 
         if bib_start_idx == -1:
-            return []
+            sdt_found, sdt_entries, _ = extract_sdt_bibliography(doc)
+            if not sdt_found:
+                return []
+            if len(sdt_entries) > MAX_REFERENCES_PER_REQUEST:
+                logger.warning("Bibliography entries exceeded %s; truncating", MAX_REFERENCES_PER_REQUEST)
+                return sdt_entries[:MAX_REFERENCES_PER_REQUEST]
+            return sdt_entries
 
         references = []
         for p in doc.paragraphs[bib_start_idx + 1:]:

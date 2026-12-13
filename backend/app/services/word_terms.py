@@ -64,7 +64,7 @@ _TERM_REPLACEMENTS = [
     (re.compile(r"\bItalic\b"), "In nghiêng"),
 ]
 
-_SINGLE_QUOTED_RE = re.compile(r"'([^']*)'")
+_SINGLE_QUOTED_RE = re.compile(r"(?<!\w)'([^'\n]+)'(?!\w)")
 
 
 def normalize_word_term_lang(lang: Optional[str]) -> str:

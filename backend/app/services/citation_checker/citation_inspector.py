@@ -7,7 +7,11 @@ from lxml import etree
 from backend.app.schemas.rule_schema import InspectionRuleConfig
 from backend.app.models.report_models import IssueItem, LocationInfo
 from backend.app.services.docx_parser.structure_extractor import DocumentStructure
-from backend.app.services.docx_parser.style_extractor import is_toc_or_index_entry, get_visible_text
+from backend.app.services.docx_parser.style_extractor import (
+    is_toc_or_index_entry,
+    get_visible_text,
+    extract_sdt_bibliography,
+)
 
 _VI_CHAR_MAP = {
     "a": ("a", 0), "à": ("a", 1), "á": ("a", 2), "ả": ("a", 3), "ã": ("a", 4), "ạ": ("a", 5),
@@ -212,35 +216,47 @@ class CitationInspector:
                 bib_start_idx = idx
                 break
 
-        if bib_start_idx == -1:
-            has_citations = bool(rule.in_text_pattern) and any(
-                re.search(rule.in_text_pattern, get_visible_text(p._p))
-                for p in doc.paragraphs
-            )
-            issues.append(IssueItem(
-                category="CITATION",
-                severity="ERROR" if has_citations else "WARNING",
-                code="BIBLIOGRAPHY_SECTION_MISSING",
-                message="Có trích dẫn trong bài nhưng thiếu đề mục 'TÀI LIỆU THAM KHẢO' (hoặc REFERENCES) ở cuối tài liệu." if has_citations else "Tài liệu chưa có đề mục 'TÀI LIỆU THAM KHẢO' (hoặc REFERENCES) ở cuối tài liệu.",
-                expected="Tiêu đề 'TÀI LIỆU THAM KHẢO'",
-                actual="Không tìm thấy",
-                suggestion="Thêm tiêu đề 'TÀI LIỆU THAM KHẢO' kèm theo danh mục các tài liệu trích dẫn."
-            ))
-            return issues
+        sdt_bib_entries: List[str] = []
+        bib_header_anchor_idx: Optional[int] = None
+        bib_header_snippet = ""
 
-        body_paragraphs = doc.paragraphs[:bib_start_idx]
-        # stop bibliography parsing if appendices follow references
-        bib_end_idx = len(doc.paragraphs)
-        for idx in range(bib_start_idx + 1, len(doc.paragraphs)):
-            p_after = doc.paragraphs[idx]
-            t_after = get_visible_text(p_after._p).strip()
-            if not t_after or is_toc_or_index_entry(p_after, t_after):
-                continue
-            clean_after = strip_prefix_pattern.sub("", t_after).strip()
-            if re.match(r"^(PHỤ\s+LỤC|APPENDI(?:X|CES))\b", clean_after, re.IGNORECASE):
-                bib_end_idx = idx
-                break
-        bib_paragraphs = doc.paragraphs[bib_start_idx + 1:bib_end_idx]
+        if bib_start_idx == -1:
+            sdt_found, sdt_bib_entries, sdt_anchor = extract_sdt_bibliography(doc)
+            if not sdt_found:
+                has_citations = bool(rule.in_text_pattern) and any(
+                    re.search(rule.in_text_pattern, get_visible_text(p._p))
+                    for p in doc.paragraphs
+                )
+                issues.append(IssueItem(
+                    category="CITATION",
+                    severity="ERROR" if has_citations else "WARNING",
+                    code="BIBLIOGRAPHY_SECTION_MISSING",
+                    message="Có trích dẫn trong bài nhưng thiếu đề mục 'TÀI LIỆU THAM KHẢO' (hoặc REFERENCES) ở cuối tài liệu." if has_citations else "Tài liệu chưa có đề mục 'TÀI LIỆU THAM KHẢO' (hoặc REFERENCES) ở cuối tài liệu.",
+                    expected="Tiêu đề 'TÀI LIỆU THAM KHẢO'",
+                    actual="Không tìm thấy",
+                    suggestion="Thêm tiêu đề 'TÀI LIỆU THAM KHẢO' kèm theo danh mục các tài liệu trích dẫn."
+                ))
+                return issues
+            body_paragraphs = doc.paragraphs
+            bib_paragraphs = []
+            bib_header_anchor_idx = sdt_anchor
+            bib_header_snippet = "REFERENCES"
+        else:
+            body_paragraphs = doc.paragraphs[:bib_start_idx]
+            # stop bibliography parsing if appendices follow references
+            bib_end_idx = len(doc.paragraphs)
+            for idx in range(bib_start_idx + 1, len(doc.paragraphs)):
+                p_after = doc.paragraphs[idx]
+                t_after = get_visible_text(p_after._p).strip()
+                if not t_after or is_toc_or_index_entry(p_after, t_after):
+                    continue
+                clean_after = strip_prefix_pattern.sub("", t_after).strip()
+                if re.match(r"^(PHỤ\s+LỤC|APPENDI(?:X|CES))\b", clean_after, re.IGNORECASE):
+                    bib_end_idx = idx
+                    break
+            bib_paragraphs = doc.paragraphs[bib_start_idx + 1:bib_end_idx]
+            bib_header_anchor_idx = bib_start_idx + 1
+            bib_header_snippet = get_visible_text(doc.paragraphs[bib_start_idx]._p).strip()[:80]
 
         # IEEE numeric bracket citations ([1], [2]) or Word <w:numPr> numbered list
         if rule.style == "IEEE":
@@ -262,6 +278,14 @@ class CitationInspector:
                 ):
                     auto_num_counter += 1
                     ref_entries[auto_num_counter] = (p_idx, t)
+
+            for raw_sdt in sdt_bib_entries:
+                m = re.match(r"^\[(\d+)\]\s*(.*)", raw_sdt)
+                if m:
+                    ref_entries[int(m.group(1))] = (bib_header_anchor_idx or 1, raw_sdt)
+                else:
+                    auto_num_counter += 1
+                    ref_entries[auto_num_counter] = (bib_header_anchor_idx or 1, raw_sdt)
 
             cited_in_body: Dict[int, List[Tuple[int, str]]] = {}
             bracket_pattern = re.compile(rule.in_text_pattern)
@@ -323,7 +347,7 @@ class CitationInspector:
                         message=f"Danh mục tài liệu tham khảo không được đánh số thứ tự liên tục bắt đầu từ [1] (hiện tại: {sorted_keys[:10]}...).",
                         expected="Đánh số liên tục [1], [2], [3]...",
                         actual=str(sorted_keys[:10]),
-                        location=LocationInfo(paragraph_index=bib_start_idx + 1, snippet=doc.paragraphs[bib_start_idx].text.strip()[:80]),
+                        location=LocationInfo(paragraph_index=bib_header_anchor_idx, snippet=bib_header_snippet),
                         suggestion="Đánh số lại danh mục tài liệu tham khảo liên tục bắt đầu từ [1]."
                     ))
 
@@ -334,6 +358,8 @@ class CitationInspector:
                 t = get_visible_text(p._p).strip()
                 if t:
                     bib_items.append((p_idx, t))
+            for raw_sdt in sdt_bib_entries:
+                bib_items.append((bib_header_anchor_idx or 1, raw_sdt))
 
             if rule.check_alphabetical_order and bib_items:
                 ref_texts = [t for _, t in bib_items]
@@ -346,7 +372,7 @@ class CitationInspector:
                         message="Danh mục tài liệu tham khảo APA không được sắp xếp theo thứ tự bảng chữ cái tên tác giả.",
                         expected="Sắp xếp theo thứ tự A-Z",
                         actual="Chưa sắp xếp đúng thứ tự",
-                        location=LocationInfo(paragraph_index=bib_start_idx + 1, snippet=doc.paragraphs[bib_start_idx].text.strip()[:80]),
+                        location=LocationInfo(paragraph_index=bib_header_anchor_idx, snippet=bib_header_snippet),
                         suggestion="Sắp xếp lại các mục tài liệu tham khảo theo thứ tự bảng chữ cái tên tác giả."
                     ))
 

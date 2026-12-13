@@ -194,14 +194,57 @@ html,
 
     .nav-btn {
         color: var(--nav-text);
+        font-weight: 500;
         border-radius: 0.5rem;
         transition: background-color 0.15s ease, color 0.15s ease;
         cursor: pointer;
     }
 
+    .nav-btn .icon {
+        color: var(--text-secondary);
+        transition: color 0.15s ease;
+    }
+
     .nav-btn:hover {
         color: var(--nav-hover-text);
         background-color: var(--nav-hover-bg);
+    }
+
+    .nav-btn:hover .icon {
+        color: var(--nav-hover-text);
+    }
+
+    .nav-btn.active,
+    .nav-btn[aria-current="page"] {
+        color: var(--text-heading);
+        background-color: var(--surface-active);
+        box-shadow: inset 0 0 0 1px var(--border-accent);
+        font-weight: 600;
+    }
+
+    .nav-btn.active .icon,
+    .nav-btn[aria-current="page"] .icon {
+        color: var(--ctu-blue);
+    }
+
+    .nav-btn.active:hover,
+    .nav-btn[aria-current="page"]:hover {
+        color: var(--text-heading);
+        background-color: var(--surface-active);
+    }
+
+    .nav-btn.active .nav-badge,
+    .nav-btn[aria-current="page"] .nav-badge {
+        background-color: var(--surface);
+        box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+
+    @media (forced-colors: active) {
+        .nav-btn.active,
+        .nav-btn[aria-current="page"] {
+            outline: 2px solid Highlight;
+            outline-offset: -2px;
+        }
     }
 
     .nav-badge {
@@ -804,8 +847,182 @@ html.dark .badge-preset-custom {
 }
 
 /* keep A4 paper canvas bright white even in dark mode */
+.docx-preview-host {
+    width: 100%;
+    max-width: 820px;
+    min-width: 0;
+    margin: 0 auto;
+}
+
+.docx-preview-host .docx-wrapper {
+    background: transparent !important;
+    padding: 0 !important;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+}
+
+.docx-preview-host section.docx {
+    color-scheme: only light;
+    background-color: #ffffff !important;
+    color: #0f172a;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0;
+    box-sizing: border-box;
+    margin: 0 !important;
+    border-radius: 3px;
+    border: 1px solid #cbd5e1;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 10px 15px -3px rgba(0, 0, 0, 0.08);
+    overflow-x: clip;
+    overflow-y: visible;
+}
+
+html.dark .docx-preview-host section.docx {
+    border-color: #3f3f46;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
+}
+
+.docx-preview-host section.docx img {
+    max-width: 100% !important;
+    height: auto !important;
+}
+
+.docx-preview-host section.docx svg {
+    max-width: 100% !important;
+}
+
+.docx-preview-host section.docx table {
+    max-width: 100% !important;
+}
+
+@media (max-width: 639px) {
+    .docx-preview-host section.docx {
+        padding: 1.25rem 1rem !important;
+    }
+}
+
+.docx-preview-host p.doc-has-error,
+.docx-preview-host div.doc-has-error {
+    border-left: 3px solid #f43f5e !important;
+    padding-top: 0.25rem !important;
+    padding-bottom: 0.25rem !important;
+    padding-right: 0.5rem !important;
+    padding-left: 0.65rem;
+    background-color: rgba(254, 226, 226, 0.5) !important;
+    border-radius: 0 4px 4px 0;
+    box-sizing: border-box;
+}
+
+.docx-preview-host p.doc-has-warning,
+.docx-preview-host div.doc-has-warning {
+    border-left: 3px solid #f59e0b !important;
+    padding-top: 0.25rem !important;
+    padding-bottom: 0.25rem !important;
+    padding-right: 0.5rem !important;
+    padding-left: 0.65rem;
+    background-color: rgba(254, 243, 199, 0.55) !important;
+    border-radius: 0 4px 4px 0;
+    box-sizing: border-box;
+}
+
+.docx-preview-host table.doc-has-error {
+    outline: 2px solid #f43f5e !important;
+    outline-offset: 2px;
+    background-color: rgba(254, 226, 226, 0.25) !important;
+}
+
+.docx-preview-host table.doc-has-warning {
+    outline: 2px solid #f59e0b !important;
+    outline-offset: 2px;
+    background-color: rgba(254, 243, 199, 0.3) !important;
+}
+
+/* isolate issue badges from docx-preview paragraph and span rules */
+#documentPreviewContent .doc-issue-badges {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 0.25rem !important;
+    margin: 0.35rem 0 0.1rem 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+    font-style: normal !important;
+    line-height: 1.3 !important;
+    letter-spacing: 0 !important;
+    text-transform: none !important;
+    text-indent: 0 !important;
+    text-align: left !important;
+    text-decoration: none !important;
+    white-space: normal !important;
+    float: none !important;
+}
+
+#documentPreviewContent .doc-issue-badges .doc-issue-pill {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 0.3rem !important;
+    padding: 0.125rem 0.45rem !important;
+    margin: 0 !important;
+    border-radius: 0.25rem !important;
+    border-width: 1px !important;
+    border-style: solid !important;
+    min-height: 0 !important;
+    height: auto !important;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+    font-style: normal !important;
+    line-height: 1.3 !important;
+    letter-spacing: 0 !important;
+    text-transform: none !important;
+    text-indent: 0 !important;
+    text-decoration: none !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+}
+
+#documentPreviewContent .doc-issue-badges .doc-issue-dot {
+    display: inline-block !important;
+    width: 6px !important;
+    height: 6px !important;
+    min-width: 6px !important;
+    min-height: 6px !important;
+    max-width: 6px !important;
+    max-height: 6px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 9999px !important;
+    flex-shrink: 0 !important;
+    font-size: 0 !important;
+    line-height: 0 !important;
+}
+
+/* keep light-surface high-contrast badge colors on white A4 paper even in dark mode */
+.docx-preview-host .badge-soft-error,
+.document-a4-sheet .badge-soft-error {
+    background-color: #fff1f2 !important;
+    color: #be123c !important;
+    border-color: #fda4af !important;
+}
+
+.docx-preview-host .badge-soft-warning,
+.document-a4-sheet .badge-soft-warning {
+    background-color: #fffbeb !important;
+    color: #b45309 !important;
+    border-color: #fcd34d !important;
+}
+
 .document-a4-sheet {
-    color-scheme: light;
+    color-scheme: only light;
     background-color: #ffffff;
     color: #0f172a;
     width: 100%;
@@ -890,7 +1107,11 @@ html.dark .document-a4-sheet {
 }
 
 /* split-pane layout on desktop review screen */
-@media (min-width: 1024px) {
+@media (min-width: 1200px) {
+    #mobileViewSwitcher {
+        display: none;
+    }
+
     #resultsScreen:not(.hidden) {
         height: calc(100vh - 5.5rem);
         max-height: calc(100vh - 5.5rem);
@@ -906,6 +1127,7 @@ html.dark .document-a4-sheet {
         max-height: 100%;
         overflow: hidden;
         display: grid;
+        grid-template-columns: minmax(870px, 1fr) minmax(280px, 520px);
     }
 
     #previewColumn,
@@ -928,7 +1150,7 @@ html.dark .document-a4-sheet {
     }
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 1199px) {
     #previewColumn,
     #issuesColumn {
         min-height: 500px;

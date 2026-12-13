@@ -1,7 +1,9 @@
 import re
-from typing import Optional
+import unicodedata
+from typing import List, Optional, Tuple
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
+from docx.shared import Length
 from lxml import etree
 
 
@@ -28,34 +30,145 @@ def is_toc_or_index_entry(paragraph, text_strip: Optional[str] = None) -> bool:
     return False
 
 
-def get_visible_text(p_or_elem) -> str:
-    """extract visible text including cached <w:fldSimple> fields (STYLEREF/SEQ), skipping <w:instrText> and <w:delText>"""
+def get_visible_text(p_or_elem, include_textboxes: bool = False) -> str:
+    """extract visible NFC text including <w:fldSimple>, skipping <w:instrText>, <w:delText>, and optionally textboxes"""
     p_elm = p_or_elem._p if hasattr(p_or_elem, "_p") else p_or_elem
     if p_elm is None:
         return ""
 
+    txbx_tag = qn("w:txbxContent")
+    del_tag = qn("w:del")
+    instr_tag = qn("w:instrText")
     parts = []
     # walk descendants in document order
     for node in p_elm.iter():
         tag = node.tag
         if tag == qn("w:t"):
-            # skip AlternativeContent fallback and deleted runs
             parent_tags = {anc.tag for anc in node.iterancestors()}
-            if _MC_FALLBACK in parent_tags or qn("w:del") in parent_tags:
+            if _MC_FALLBACK in parent_tags or del_tag in parent_tags:
+                continue
+            if not include_textboxes and txbx_tag in parent_tags:
                 continue
             if node.text:
                 parts.append(node.text)
         elif tag == qn("w:tab"):
             parent_tags = {anc.tag for anc in node.iterancestors()}
-            if _MC_FALLBACK in parent_tags or qn("w:instrText") in parent_tags:
+            if _MC_FALLBACK in parent_tags or instr_tag in parent_tags:
+                continue
+            if not include_textboxes and txbx_tag in parent_tags:
                 continue
             parts.append("\t")
         elif tag in (qn("w:br"), qn("w:cr")):
             parent_tags = {anc.tag for anc in node.iterancestors()}
             if _MC_FALLBACK in parent_tags:
                 continue
+            if not include_textboxes and txbx_tag in parent_tags:
+                continue
             parts.append("\n")
-    return "".join(parts)
+    return unicodedata.normalize("NFC", "".join(parts))
+
+
+_SDT_BIB_HEADER_RE = re.compile(
+    r"^(?:(?:CHƯƠNG|CHAPTER|PHẦN|PART|SECTION)\s+(?:[IVXLCDM]+|\d+)\s*[:\.\-–—]?|\d+(?:\.\d+)*\s*[:\.\-–—]?)?\s*"
+    r"(?:DANH\s+MỤC\s+)?(TÀI\s+LIỆU\s+THAM\s+KHẢO|TÀI\s+LIỆU\s+TRÍCH\s+DẪN|REFERENCES|BIBLIOGRAPHY|WORKS\s+CITED)\b",
+    re.IGNORECASE,
+)
+_SDT_TOC_HEADER_RE = re.compile(r"^(MỤC\s+LỤC|TABLE\s+OF\s+CONTENTS)\b", re.IGNORECASE)
+
+
+def doc_has_sdt_toc(doc) -> bool:
+    """true if document contains a Word built-in TOC inside <w:sdt>"""
+    body = getattr(getattr(doc, "_body", None), "_element", None)
+    if body is None:
+        return False
+    for sdt in body.findall(qn("w:sdt")):
+        sdt_pr = sdt.find(qn("w:sdtPr"))
+        if sdt_pr is not None:
+            for gallery in sdt_pr.iter(qn("w:docPartGallery")):
+                if "table of contents" in (gallery.get(qn("w:val")) or "").lower():
+                    return True
+        sdt_content = sdt.find(qn("w:sdtContent"))
+        if sdt_content is not None:
+            for p_elm in sdt_content.iter(qn("w:p")):
+                txt = get_visible_text(p_elm).strip()
+                if txt and _SDT_TOC_HEADER_RE.match(txt):
+                    return True
+    return False
+
+
+def _iter_sdt_blocks(content_elm):
+    """yield direct <w:p> and <w:tbl> blocks inside <w:sdtContent>, descending into nested <w:sdt>"""
+    for item in content_elm:
+        if item.tag in (qn("w:p"), qn("w:tbl")):
+            yield item
+        elif item.tag == qn("w:sdt"):
+            nested = item.find(qn("w:sdtContent"))
+            if nested is not None:
+                yield from _iter_sdt_blocks(nested)
+
+
+def extract_sdt_bibliography(doc) -> Tuple[bool, List[str], Optional[int]]:
+    """extract bibliography entries wrapped inside Word <w:sdt> (paragraphs or 2-column IEEE tables)"""
+    body = getattr(getattr(doc, "_body", None), "_element", None)
+    if body is None:
+        return False, [], None
+
+    p_count = 0
+    for child in body:
+        if child.tag == qn("w:p"):
+            p_count += 1
+            continue
+        if child.tag != qn("w:sdt"):
+            continue
+
+        # skip TOC content controls so a 'REFERENCES\t50' TOC entry is never mistaken for bibliography
+        is_toc_sdt = False
+        is_bib_sdt = False
+        for sdt_pr in child.iter(qn("w:sdtPr")):
+            if any(True for _ in sdt_pr.iter(qn("w:bibliography"))):
+                is_bib_sdt = True
+            for gallery in sdt_pr.iter(qn("w:docPartGallery")):
+                g_val = (gallery.get(qn("w:val")) or "").lower()
+                if "table of contents" in g_val:
+                    is_toc_sdt = True
+                elif "bibliograph" in g_val:
+                    is_bib_sdt = True
+        if is_toc_sdt and not is_bib_sdt:
+            continue
+
+        sdt_content = child.find(qn("w:sdtContent"))
+        if sdt_content is None:
+            continue
+
+        entries: List[str] = []
+        found_header = is_bib_sdt
+        for item in _iter_sdt_blocks(sdt_content):
+            if item.tag == qn("w:p"):
+                txt = get_visible_text(item).strip()
+                if not txt or _TOC_INDEX_SUFFIX_RE.search(txt):
+                    continue
+                if _SDT_BIB_HEADER_RE.match(txt):
+                    found_header = True
+                    continue
+                if found_header:
+                    entries.append(txt)
+            elif item.tag == qn("w:tbl") and found_header:
+                for tr in item.findall(qn("w:tr")):
+                    cell_texts = []
+                    for tc in tr.findall(qn("w:tc")):
+                        c_parts = [get_visible_text(p_c).strip() for p_c in tc.findall(qn("w:p"))]
+                        c_txt = " ".join(c for c in c_parts if c).strip()
+                        if c_txt:
+                            cell_texts.append(c_txt)
+                    row_txt = " ".join(cell_texts).strip()
+                    if row_txt:
+                        entries.append(row_txt)
+
+        if found_header:
+            anchor_p = p_count if p_count > 0 else 1
+            return True, entries, anchor_p
+
+    return False, [], None
 
 
 def _get_styles_root(doc_or_paragraph):
@@ -119,7 +232,8 @@ def _get_rpr_font_name(rPr, doc=None) -> Optional[str]:
     rFonts = rPr.find(qn("w:rFonts"))
     if rFonts is None:
         return None
-    for attr in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"):
+    # prioritize Latin attributes and Latin theme fonts over cs/eastAsia
+    for attr in ("w:ascii", "w:hAnsi"):
         val = rFonts.get(qn(attr))
         if val:
             return val
@@ -129,6 +243,10 @@ def _get_rpr_font_name(rPr, doc=None) -> Optional[str]:
             resolved = _get_theme_font(doc, t_val)
             if resolved:
                 return resolved
+    for attr in ("w:cs", "w:eastAsia"):
+        val = rFonts.get(qn(attr))
+        if val:
+            return val
     return None
 
 
@@ -275,7 +393,7 @@ def get_effective_alignment(paragraph) -> str:
     return "LEFT"
 
 
-def _extract_xml_line_spacing(ppr_elm) -> Optional[float]:
+def _extract_xml_line_spacing_detail(ppr_elm) -> Optional[Tuple[float, str]]:
     if ppr_elm is None:
         return None
     spacing = ppr_elm.find(qn("w:spacing"))
@@ -283,35 +401,55 @@ def _extract_xml_line_spacing(ppr_elm) -> Optional[float]:
         return None
     line_val = spacing.get(qn("w:line"))
     line_rule = spacing.get(qn("w:lineRule"), "auto")
-    if line_val and line_val.isdigit() and line_rule == "auto":
-        return round(int(line_val) / 240.0, 2)
+    if line_val and line_val.isdigit():
+        if line_rule == "auto":
+            return round(int(line_val) / 240.0, 2), "lines"
+        if line_rule in ("exact", "atLeast"):
+            return round(int(line_val) / 20.0, 1), "pt"
     return None
 
 
-def get_effective_line_spacing(paragraph) -> float:
-    ls = paragraph.paragraph_format.line_spacing
-    if ls is not None:
-        return round(float(ls), 2) if isinstance(ls, (int, float)) else 1.0
+def _convert_pf_line_spacing(ls) -> Optional[Tuple[float, str]]:
+    if ls is None:
+        return None
+    # Length subclasses int in python-docx, so check Length before (int, float)
+    if isinstance(ls, Length):
+        return round(ls.pt, 1), "pt"
+    if isinstance(ls, (int, float)):
+        return round(float(ls), 2), "lines"
+    return None
 
-    xml_ls = _extract_xml_line_spacing(paragraph._p.pPr)
+
+def get_effective_line_spacing_detail(paragraph) -> Tuple[float, str]:
+    """resolve line spacing value and unit ('lines' or 'pt') across paragraph, styles, and docDefaults"""
+    direct = _convert_pf_line_spacing(paragraph.paragraph_format.line_spacing)
+    if direct is not None:
+        return direct
+
+    xml_ls = _extract_xml_line_spacing_detail(paragraph._p.pPr)
     if xml_ls is not None:
         return xml_ls
 
     curr = paragraph.style if paragraph else None
     while curr:
-        s_ls = curr.paragraph_format.line_spacing
+        s_ls = _convert_pf_line_spacing(curr.paragraph_format.line_spacing)
         if s_ls is not None:
-            return round(float(s_ls), 2) if isinstance(s_ls, (int, float)) else 1.0
-        xml_s_ls = _extract_xml_line_spacing(curr._element.find(qn("w:pPr")))
+            return s_ls
+        xml_s_ls = _extract_xml_line_spacing_detail(curr._element.find(qn("w:pPr")))
         if xml_s_ls is not None:
             return xml_s_ls
         curr = curr.base_style
 
-    dd_ls = _extract_xml_line_spacing(_get_doc_defaults_ppr(paragraph))
+    dd_ls = _extract_xml_line_spacing_detail(_get_doc_defaults_ppr(paragraph))
     if dd_ls is not None:
         return dd_ls
 
-    return 1.08
+    return 1.08, "lines"
+
+
+def get_effective_line_spacing(paragraph) -> float:
+    val, unit = get_effective_line_spacing_detail(paragraph)
+    return val if unit == "lines" else round(val / 12.0, 2)
 
 
 def _extract_xml_spacing_pt(ppr_elm, attr_name: str) -> Optional[float]:

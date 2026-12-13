@@ -32,6 +32,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // bind UI controls immediately so controls work before backend presets finish loading
     setupEventListeners();
     setupMobileTabs();
+    syncActiveNav("welcome");
     updatePresetLabel();
     renderStagingPresetPicker();
 
@@ -353,6 +354,25 @@ function setupEventListeners() {
     });
 }
 
+function syncActiveNav(screenName) {
+    const isHistory = screenName === "history";
+    [
+        ["navBtnHome", !isHistory],
+        ["drawerBtnHome", !isHistory],
+        ["navBtnHistory", isHistory],
+        ["drawerBtnHistory", isHistory]
+    ].forEach(([id, isActive]) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle("active", isActive);
+        if (isActive) {
+            el.setAttribute("aria-current", "page");
+        } else {
+            el.removeAttribute("aria-current");
+        }
+    });
+}
+
 function showScreen(screenName) {
     const screens = {
         welcome: document.getElementById("welcomeScreen"),
@@ -364,6 +384,7 @@ function showScreen(screenName) {
             screens[key].classList.toggle("hidden", key !== screenName);
         }
     });
+    syncActiveNav(screenName);
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (screenName === "history") {
         renderHistoryScreen();
@@ -387,7 +408,7 @@ function setupMobileTabs() {
     if (!tabBtnPreview || !tabBtnIssues || !previewCol || !issuesCol) return;
 
     function switchMobileTab(active) {
-        if (window.innerWidth >= 1024) {
+        if (window.innerWidth >= DUAL_PANE_MIN_WIDTH) {
             previewCol.classList.remove("hidden");
             issuesCol.classList.remove("hidden");
             return;
@@ -410,7 +431,7 @@ function setupMobileTabs() {
     tabBtnIssues.addEventListener("click", () => switchMobileTab("issues"));
 
     window.addEventListener("resize", () => {
-        if (window.innerWidth >= 1024) {
+        if (window.innerWidth >= DUAL_PANE_MIN_WIDTH) {
             previewCol.classList.remove("hidden");
             issuesCol.classList.remove("hidden");
         } else {
@@ -694,8 +715,10 @@ function displayInspectionResults(inspection) {
     renderDocumentPreview(report, checkFormat);
     renderIssuesList(issues);
 
-    if (window.innerWidth >= 1024) {
+    if (window.innerWidth >= DUAL_PANE_MIN_WIDTH) {
         document.getElementById("previewColumn").classList.remove("hidden");
         document.getElementById("issuesColumn").classList.remove("hidden");
+    } else if (window.switchToPreviewTab) {
+        window.switchToPreviewTab();
     }
 }

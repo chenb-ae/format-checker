@@ -1,5 +1,7 @@
 // shared UI constants and DOM/format helpers
 
+const DUAL_PANE_MIN_WIDTH = 1200;
+
 const KNOWN_PRESET_NAMES = {
     ctu_cict: "Trường CNTT & TT - ĐH Cần Thơ (CICT)",
     ctu_kinhte: "Trường Kinh tế - ĐH Cần Thơ (CSE)",

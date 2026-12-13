@@ -17,13 +17,13 @@ from backend.app.services.docx_parser.style_extractor import (
 class CaptionInspector:
     """check table/figure caption presence, position, and numbering sequence"""
 
+    # require uppercase valid Roman numerals with delimiter boundary so prose like 'Bảng và hình' never matches 'Bảng v'
+    _VALID_ROMAN = r"(?=[IVXLCDM])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})(?=[\s:\.\-–—]|$)"
     CAPTION_TABLE_REGEX = re.compile(
-        r"^(Bảng|Table)\s+((?:[IVXLCDM]+|\d+)(?:\.\d+)?)",
-        re.IGNORECASE
+        rf"^((?i:Bảng|Table))\s+((?:{_VALID_ROMAN}|\d+)(?:\.\d+)?)(?=[\s:\.\-–—]|$)"
     )
     CAPTION_FIGURE_REGEX = re.compile(
-        r"^(Hình|Figure|Biểu đồ|Đồ thị|Sơ đồ|Chart)\s+((?:[IVXLCDM]+|\d+)(?:\.\d+)?)",
-        re.IGNORECASE
+        rf"^((?i:Hình|Figure|Biểu đồ|Đồ thị|Sơ đồ|Chart))\s+((?:{_VALID_ROMAN}|\d+)(?:\.\d+)?)(?=[\s:\.\-–—]|$)"
     )
 
     @classmethod
@@ -41,7 +41,7 @@ class CaptionInspector:
             if p_idx in cover_set:
                 continue
             text_strip = get_visible_text(p._p).strip()
-            if not text_strip:
+            if not text_strip or len(text_strip) >= 220:
                 continue
 
             # skip TOC / list of figures index lines
@@ -181,7 +181,7 @@ class CaptionInspector:
             if style_lower.startswith("heading"):
                 continue
             text_strip = get_visible_text(p._p).strip()
-            if not text_strip or is_toc_or_index_entry(p, text_strip):
+            if not text_strip or len(text_strip) >= 220 or is_toc_or_index_entry(p, text_strip):
                 continue
 
             first_run = next((r for r in p.runs if r.text.strip()), None)
@@ -266,8 +266,12 @@ class CaptionInspector:
         table_idx = 0
         figure_idx = 0
         p_running_idx = 0
-        table_caption_pattern = re.compile(r"^(Bảng|Table)(\s*[:\.]|\s+\d+|\s+[IVXLCDM]+)", re.IGNORECASE)
-        figure_caption_pattern = re.compile(r"^(Hình|Figure|Biểu đồ|Đồ thị|Sơ đồ|Chart)(\s*[:\.]|\s+\d+|\s+[IVXLCDM]+)", re.IGNORECASE)
+        table_caption_pattern = re.compile(
+            rf"^(?i:Bảng|Table)(?:\s*[:\.]|\s+\d+|\s+{cls._VALID_ROMAN})"
+        )
+        figure_caption_pattern = re.compile(
+            rf"^(?i:Hình|Figure|Biểu đồ|Đồ thị|Sơ đồ|Chart)(?:\s*[:\.]|\s+\d+|\s+{cls._VALID_ROMAN})"
+        )
 
         for i, elem in enumerate(elements):
             if elem.tag.endswith('p'):
@@ -276,6 +280,10 @@ class CaptionInspector:
                     continue
                 if elem.xpath('.//w:drawing') or elem.xpath('.//w:pict'):
                     figure_idx += 1
+                    # allow caption placed in the same paragraph as the drawing (e.g. image + Shift+Enter + 'Hình 1.1: ...')
+                    curr_fig_lines = [ln.strip() for ln in get_visible_text(elem).splitlines() if ln.strip()]
+                    if any(figure_caption_pattern.search(ln) for ln in curr_fig_lines):
+                        continue
                     prev_fig_text = ""
                     for j in range(i - 1, -1, -1):
                         if elements[j].tag.endswith('p'):

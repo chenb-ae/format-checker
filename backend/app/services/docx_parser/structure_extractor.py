@@ -2,8 +2,16 @@ import re
 from typing import List, Dict, Any, Optional, Set, Tuple
 from pydantic import BaseModel, Field
 from docx import Document
+from docx.oxml.ns import qn
 
-from backend.app.services.docx_parser.style_extractor import get_visible_text, is_toc_or_index_entry, get_effective_font_name, safe_style_name
+from backend.app.services.docx_parser.style_extractor import (
+    get_visible_text,
+    is_toc_or_index_entry,
+    get_effective_font_name,
+    safe_style_name,
+    doc_has_sdt_toc,
+    extract_sdt_bibliography,
+)
 
 class HeadingNode(BaseModel):
     node_id: int
@@ -102,14 +110,51 @@ class StructureExtractor:
     )
 
     @staticmethod
-    def get_xml_ilvl(paragraph) -> Optional[int]:
-        """read XML <w:ilvl> from paragraph properties"""
+    def _get_bullet_num_levels(doc: Document) -> Set[Tuple[int, int]]:
+        """return set of (numId, ilvl) pairs whose numFmt is bullet"""
+        bullet_pairs: Set[Tuple[int, int]] = set()
+        try:
+            num_elm = doc.part.numbering_part._element
+        except Exception:
+            return bullet_pairs
+
+        abs_bullet_lvls: Dict[str, Set[int]] = {}
+        for abs_elm in num_elm.findall(qn("w:abstractNum")):
+            abs_id = abs_elm.get(qn("w:abstractNumId"))
+            if not abs_id:
+                continue
+            for lvl in abs_elm.findall(qn("w:lvl")):
+                ilvl_s = lvl.get(qn("w:ilvl"))
+                nf = lvl.find(qn("w:numFmt"))
+                nf_val = nf.get(qn("w:val")) if nf is not None else ""
+                if ilvl_s and ilvl_s.isdigit() and nf_val == "bullet":
+                    abs_bullet_lvls.setdefault(abs_id, set()).add(int(ilvl_s))
+
+        for num in num_elm.findall(qn("w:num")):
+            nid_s = num.get(qn("w:numId"))
+            abs_ref = num.find(qn("w:abstractNumId"))
+            abs_id = abs_ref.get(qn("w:val")) if abs_ref is not None else None
+            if nid_s and nid_s.isdigit() and abs_id in abs_bullet_lvls:
+                nid = int(nid_s)
+                for ilvl in abs_bullet_lvls[abs_id]:
+                    bullet_pairs.add((nid, ilvl))
+        return bullet_pairs
+
+    @staticmethod
+    def get_xml_ilvl(paragraph, bullet_pairs: Optional[Set[Tuple[int, int]]] = None) -> Optional[int]:
+        """read XML <w:ilvl> when numbering is active (numId != 0) and not a bullet list"""
         try:
             pPr = paragraph._p.pPr
             if pPr is not None and pPr.numPr is not None:
+                num_id_elm = pPr.numPr.numId
+                if num_id_elm is None or num_id_elm.val is None or int(num_id_elm.val) == 0:
+                    return None
                 ilvl = pPr.numPr.ilvl
                 if ilvl is not None and ilvl.val is not None:
-                    return int(ilvl.val)
+                    ilvl_val = int(ilvl.val)
+                    if bullet_pairs and (int(num_id_elm.val), ilvl_val) in bullet_pairs:
+                        return None
+                    return ilvl_val
         except Exception:
             pass
         return None
@@ -145,28 +190,48 @@ class StructureExtractor:
             re.IGNORECASE
         )
 
-        # scan leading paragraphs before first structural heading or section break
-        cand: List[int] = []
+        # scan up to 3 leading cover pages (handles main cover + inner cover separated by page breaks)
+        page_chunks: List[List[int]] = []
+        curr_chunk: List[int] = []
+        total_scanned = 0
         for p_idx, p in enumerate(doc.paragraphs, start=1):
-            txt = get_visible_text(p._p).strip()
+            txt = get_visible_text(p._p, include_textboxes=True).strip()
             s_name = safe_style_name(p, "").lower()
             if s_name.startswith(("heading 1", "toc heading")) or (txt and front_matter_stop.match(txt)):
                 break
-            cand.append(p_idx)
-            if len(p._p.xpath('.//w:sectPr')) > 0 or len(p._p.xpath('.//w:br[@w:type="page"]')) > 0 or len(cand) >= 25:
-                break
+            curr_chunk.append(p_idx)
+            total_scanned += 1
+            has_sect_br = len(p._p.xpath('.//w:sectPr')) > 0
+            has_page_br = len(p._p.xpath('.//w:br[@w:type="page"]')) > 0
+            if has_sect_br or has_page_br or len(curr_chunk) >= 25 or total_scanned >= 40:
+                page_chunks.append(curr_chunk)
+                curr_chunk = []
+                if has_sect_br or len(page_chunks) >= 3 or total_scanned >= 40:
+                    break
+        if curr_chunk and len(page_chunks) < 3:
+            page_chunks.append(curr_chunk)
 
-        if 0 < len(cand) <= 25:
+        for page_num, chunk in enumerate(page_chunks, start=1):
             has_drawings = False
             all_text = []
-            for p_i in cand:
+            long_prose_count = 0
+            for p_i in chunk:
                 p = doc.paragraphs[p_i - 1]
                 if len(p._p.xpath('.//w:drawing') + p._p.xpath('.//w:pict')) > 0:
                     has_drawings = True
-                all_text.append(get_visible_text(p._p))
+                vis_all = get_visible_text(p._p, include_textboxes=True)
+                all_text.append(vis_all)
+                vis_plain = get_visible_text(p._p, include_textboxes=False).strip()
+                if len(vis_plain) > 220:
+                    long_prose_count += 1
             comb = ' '.join(all_text).lower()
-            if has_drawings or any(k in comb for k in cover_keywords):
-                cover_set.update(cand)
+            has_kw = any(k in comb for k in cover_keywords)
+            if long_prose_count >= 2 and not has_kw:
+                break
+            if (page_num == 1 and (has_drawings or has_kw)) or (page_num > 1 and has_kw):
+                cover_set.update(chunk)
+            else:
+                break
 
         if not cover_set and len(doc.sections) > 1 and 1 in sec_paras and len(sec_paras[1]) <= 25:
             s1_indices = sec_paras[1]
@@ -174,7 +239,7 @@ class StructureExtractor:
                 len(doc.paragraphs[p_i - 1]._p.xpath('.//w:drawing') + doc.paragraphs[p_i - 1]._p.xpath('.//w:pict')) > 0
                 for p_i in s1_indices
             )
-            combined = ' '.join(get_visible_text(doc.paragraphs[p_i - 1]._p) for p_i in s1_indices).lower()
+            combined = ' '.join(get_visible_text(doc.paragraphs[p_i - 1]._p, include_textboxes=True) for p_i in s1_indices).lower()
             if has_drawings or any(k in combined for k in cover_keywords):
                 cover_set.update(s1_indices)
 
@@ -205,6 +270,8 @@ class StructureExtractor:
         p=None,
         is_official: bool = False,
         after_appendix: bool = False,
+        allow_xml_ilvl: bool = True,
+        bullet_pairs: Optional[Set[Tuple[int, int]]] = None,
     ) -> Tuple[Optional[int], Optional[str], Optional[str]]:
         """
         tier 1: detect numbered heading level from keywords, numeric prefixes, or XML ilvl
@@ -240,11 +307,11 @@ class StructureExtractor:
         if cls.UNNUMBERED_SECTION_PATTERN.match(text_strip) and is_likely_heading_text(text_strip, is_official):
             return 1, "unnumbered_academic", text_strip
 
-        # XML auto-numbering (<w:ilvl>) on Normal style
-        if p is not None and is_likely_heading_text(text_strip, is_official):
+        # XML auto-numbering (<w:ilvl>) on Normal style (skip bullets and bibliography references)
+        if allow_xml_ilvl and p is not None and is_likely_heading_text(text_strip, is_official):
             style_name = safe_style_name(p, "Normal").lower()
             if style_name in ["normal", "body text", "chữ thường"]:
-                ilvl = cls.get_xml_ilvl(p)
+                ilvl = cls.get_xml_ilvl(p, bullet_pairs=bullet_pairs)
                 if ilvl is not None:
                     return ilvl + 1, "xml_ilvl", str(ilvl + 1)
 
@@ -338,9 +405,11 @@ class StructureExtractor:
         body_main_font = font_votes.most_common(1)[0][0] if font_votes else None
 
         # pass 1: extract tier 1 levels and collect tier 2 candidates
+        bullet_pairs = cls._get_bullet_num_levels(doc)
         para_items = []
         tier2_candidates = []
         after_appendix = False
+        in_bibliography = False
 
         strip_heading_prefix = re.compile(
             r"^((?:CHƯƠNG|CHAPTER|PHẦN|PART|SECTION)\s+(?:[IVXLCDM]+|\d+)\s*[:\.\-–—]?|\d+(\.\d+)*\s*[:\.\-–—]?)\s*",
@@ -380,21 +449,31 @@ class StructureExtractor:
 
             # bibliography header (ignore TOC lines like 'TÀI LIỆU THAM KHẢO\t39')
             clean_hdr = strip_heading_prefix.sub("", text_strip).strip()
-            if not is_toc_entry and re.match(r"^(TÀI\s+LIỆU\s+THAM\s+KHẢO|REFERENCES|BIBLIOGRAPHY)\b", clean_hdr, re.IGNORECASE):
+            is_bib_header = not is_toc_entry and bool(re.match(r"^(?:DANH\s+MỤC\s+)?(TÀI\s+LIỆU\s+THAM\s+KHẢO|TÀI\s+LIỆU\s+TRÍCH\s+DẪN|REFERENCES|BIBLIOGRAPHY|WORKS\s+CITED)\b", clean_hdr, re.IGNORECASE))
+            if is_bib_header:
                 structure.bibliography_heading_index = p_idx
+                in_bibliography = True
 
             if not is_toc_entry and re.match(r"^(PHỤ\s+LỤC|APPENDI(?:X|CES))\b", clean_hdr, re.IGNORECASE):
                 after_appendix = True
+                in_bibliography = False
 
             if is_toc_entry:
                 t1_lvl, t1_kind, t1_str = None, None, None
             else:
                 t1_lvl, t1_kind, t1_str = cls.detect_numbered_level(
-                    text_strip, p, is_official=is_official, after_appendix=after_appendix
+                    text_strip,
+                    p,
+                    is_official=is_official,
+                    after_appendix=after_appendix,
+                    allow_xml_ilvl=(not in_bibliography or is_bib_header),
+                    bullet_pairs=bullet_pairs,
                 )
                 # treat 1.1.. lines in List style as headings for heading inspection
                 if t1_lvl is None and is_list_heading_candidate:
-                    t1_lvl, t1_kind, t1_str = cls.detect_numbered_level(text_strip, None, is_official=False, after_appendix=after_appendix)
+                    t1_lvl, t1_kind, t1_str = cls.detect_numbered_level(
+                        text_strip, None, is_official=False, after_appendix=after_appendix
+                    )
 
             v_sig = None
             if not is_official and not is_toc_entry and t1_lvl is None:
@@ -624,5 +703,13 @@ class StructureExtractor:
                     "has_tier1": has_tier1,
                     "visual_sig": v_sig
                 }
+
+        # detect Word built-in TOC / bibliography wrapped in <w:sdt>
+        if not structure.toc_found and doc_has_sdt_toc(doc):
+            structure.toc_found = True
+        if structure.bibliography_heading_index is None:
+            sdt_bib_found, _, sdt_anchor_p = extract_sdt_bibliography(doc)
+            if sdt_bib_found:
+                structure.bibliography_heading_index = sdt_anchor_p
 
         return structure

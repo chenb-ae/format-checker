@@ -28,11 +28,13 @@ class DocAutoFixer:
 
     @classmethod
     def set_font_in_rpr(cls, rPr, font_name: str):
-        """set font family across ascii, hAnsi, and cs attributes"""
+        """set font family across ascii, hAnsi, and cs attributes and drop theme overrides"""
         rFonts = rPr.find(qn("w:rFonts"))
         if rFonts is None:
             rFonts = OxmlElement("w:rFonts")
             rPr.append(rFonts)
+        for theme_attr in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:csTheme"):
+            rFonts.attrib.pop(qn(theme_attr), None)
         rFonts.set(qn("w:ascii"), font_name)
         rFonts.set(qn("w:hAnsi"), font_name)
         rFonts.set(qn("w:cs"), font_name)
@@ -74,11 +76,13 @@ class DocAutoFixer:
             else:
                 pf_n.first_line_indent = None
 
-        # freeze implicit line spacing on TOC/index styles before Normal changes
+        # freeze implicit line spacing on TOC/index styles and prevent TOC Heading inheriting Normal indent
         for aux_style in styles:
             aux_l = (aux_style.name or "").lower()
             if aux_l.startswith(("toc ", "toc heading", "table of figures")) and aux_style.paragraph_format.line_spacing is None:
                 aux_style.paragraph_format.line_spacing = prev_normal_ls
+            if aux_l == "toc heading":
+                aux_style.paragraph_format.first_line_indent = Cm(0)
 
         # Heading 1..5
         heading_defaults = [
@@ -117,6 +121,7 @@ class DocAutoFixer:
             pf_h.space_after = Pt(sp_aft)
             pf_h.keep_with_next = True
             pf_h.keep_together = True
+            pf_h.first_line_indent = Cm(0)
             if rule and rule.indent_cm > 0:
                 pf_h.left_indent = Cm(rule.indent_cm)
 
@@ -129,6 +134,7 @@ class DocAutoFixer:
             cls.set_font_in_rpr(cap_style._element.get_or_add_rPr(), body_font)
             if cap_style.paragraph_format.line_spacing is None:
                 cap_style.paragraph_format.line_spacing = min(prev_normal_ls, 1.15)
+            cap_style.paragraph_format.first_line_indent = Cm(0)
 
         # List styles (inherit Normal font/size, keep existing list indents)
         for list_style_name in ("List Paragraph", "List Bullet", "List Number"):
@@ -227,13 +233,23 @@ class DocAutoFixer:
         }
         h1_num_fmt = style_map.get(num_style_raw.lower(), num_style_raw)
 
-        # reuse existing abstractNum linked to Heading1 if present
+        # resolve actual styleId for Heading 1..5 (supports localized Word styleIds like u1..u5)
+        heading_style_ids = []
+        for lvl_num in range(1, 6):
+            s_name = f"Heading {lvl_num}"
+            resolved_id = f"Heading{lvl_num}"
+            if s_name in doc.styles and doc.styles[s_name].style_id:
+                resolved_id = doc.styles[s_name].style_id
+            heading_style_ids.append(resolved_id)
+
+        # reuse existing abstractNum linked to Heading 1 if present
         target_abs = None
         target_abs_id = None
+        h1_candidates = {heading_style_ids[0], "Heading1"}
         for abs_elm in numbering_elm.findall(qn("w:abstractNum")):
             for lvl in abs_elm.findall(qn("w:lvl")):
                 pStyle = lvl.find(qn("w:pStyle"))
-                if pStyle is not None and pStyle.get(qn("w:val")) == "Heading1":
+                if pStyle is not None and pStyle.get(qn("w:val")) in h1_candidates:
                     target_abs = abs_elm
                     target_abs_id = abs_elm.get(qn("w:abstractNumId"))
                     break
@@ -280,14 +296,14 @@ class DocAutoFixer:
         }
 
         h1_lvl_text = f"{prefix} %1{num_sep}".strip() if prefix else f"%1{num_sep}"
-        h3_lvl_text = f"%1.%2.%3{num_sep}"
+        h3_lvl_text = "%1.%2.%3."
 
         lvl_formats = [
-            (0, "Heading1", h1_lvl_text, h1_num_fmt, None, ind_defaults[0]),
-            (1, "Heading2", "%1.%2", "decimal", 1, ind_defaults[1]),
-            (2, "Heading3", h3_lvl_text, "decimal", 2, ind_defaults[2]),
-            (3, "Heading4", "%1.%2.%3.%4", "decimal", 3, ind_defaults[3]),
-            (4, "Heading5", "%1.%2.%3.%4.%5", "decimal", 4, ind_defaults[4]),
+            (0, heading_style_ids[0], h1_lvl_text, h1_num_fmt, None, ind_defaults[0]),
+            (1, heading_style_ids[1], "%1.%2", "decimal", 1, ind_defaults[1]),
+            (2, heading_style_ids[2], h3_lvl_text, "decimal", 2, ind_defaults[2]),
+            (3, heading_style_ids[3], "%1.%2.%3.%4", "decimal", 3, ind_defaults[3]),
+            (4, heading_style_ids[4], "%1.%2.%3.%4.%5", "decimal", 4, ind_defaults[4]),
         ]
 
         existing_lvls = {}

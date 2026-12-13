@@ -65,9 +65,9 @@ def health_check():
 
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
-    icon_path = FRONTEND_DIR / "assets" / "ctu_logo.png"
+    icon_path = FRONTEND_DIR / "assets" / "logo.svg"
     if icon_path.exists():
-        return FileResponse(str(icon_path), media_type="image/png")
+        return FileResponse(str(icon_path), media_type="image/svg+xml")
     return Response(status_code=204)
 
 # serve static frontend

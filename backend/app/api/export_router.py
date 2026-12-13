@@ -57,11 +57,11 @@ def _build_export_docx(
             check_format=check_format,
             check_citation=check_citation,
         )
-        exclude_cats = {"PAGE_MARGIN"} if apply_margins else None
+        # do not blanket-exclude PAGE_MARGIN so unfixed orientation warnings still receive comments
         doc_annotator.annotate_loaded_document(
             doc,
             report,
-            exclude_categories=exclude_cats,
+            exclude_categories=None,
             doc_struct=doc_struct,
             word_term_lang=word_term_lang,
         )
