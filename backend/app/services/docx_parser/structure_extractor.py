@@ -8,9 +8,15 @@ from backend.app.services.docx_parser.style_extractor import (
     get_visible_text,
     is_toc_or_index_entry,
     get_effective_font_name,
+    get_effective_font_size,
+    get_effective_bold,
+    is_effectively_all_caps,
     safe_style_name,
     doc_has_sdt_toc,
+    doc_has_toc_field,
     extract_sdt_bibliography,
+    is_bibliography_heading,
+    is_appendix_heading,
 )
 
 class HeadingNode(BaseModel):
@@ -109,6 +115,63 @@ class StructureExtractor:
         re.IGNORECASE
     )
 
+    _MULTILEVEL_PLACEHOLDER_RE = re.compile(r"%\d+")
+    _CHAPTER_LVL_TEXT_RE = re.compile(r"(?:chương|chapter|phần|part|section)\s*%\d+", re.IGNORECASE)
+
+    @staticmethod
+    def _get_num_lvl_texts(doc: Document) -> Dict[Tuple[int, int], str]:
+        """return map of (numId, ilvl) to lvlText from word/numbering.xml"""
+        lvl_texts: Dict[Tuple[int, int], str] = {}
+        try:
+            num_elm = doc.part.numbering_part._element
+        except Exception:
+            return lvl_texts
+
+        abs_lvls: Dict[str, Dict[int, str]] = {}
+        for abs_elm in num_elm.findall(qn("w:abstractNum")):
+            abs_id = abs_elm.get(qn("w:abstractNumId"))
+            if not abs_id:
+                continue
+            for lvl in abs_elm.findall(qn("w:lvl")):
+                ilvl_s = lvl.get(qn("w:ilvl"))
+                lt = lvl.find(qn("w:lvlText"))
+                lt_val = lt.get(qn("w:val")) if lt is not None else ""
+                if ilvl_s and ilvl_s.isdigit():
+                    abs_lvls.setdefault(abs_id, {})[int(ilvl_s)] = lt_val or ""
+
+        for num in num_elm.findall(qn("w:num")):
+            nid_s = num.get(qn("w:numId"))
+            abs_ref = num.find(qn("w:abstractNumId"))
+            abs_id = abs_ref.get(qn("w:val")) if abs_ref is not None else None
+            if nid_s and nid_s.isdigit() and abs_id in abs_lvls:
+                nid = int(nid_s)
+                for ilvl, lt_val in abs_lvls[abs_id].items():
+                    lvl_texts[(nid, ilvl)] = lt_val
+        return lvl_texts
+
+    @staticmethod
+    def _has_heading_visual_cue(p, text_strip: str, body_font_size: float = 13.0, doc: Optional[Document] = None) -> bool:
+        """true if paragraph has bold, larger-than-body size, or all-caps heading styling"""
+        non_empty = [r for r in p.runs if r.text.strip()]
+        if not non_empty:
+            return False
+        if doc is not None:
+            if get_effective_bold(p, doc):
+                return True
+            if any(get_effective_font_size(r, p, doc) > body_font_size + 0.5 for r in non_empty):
+                return True
+        else:
+            if all(r.font.bold is True for r in non_empty):
+                return True
+            if any((r.font.size.pt if (r.font and r.font.size) else body_font_size) > body_font_size + 0.5 for r in non_empty):
+                return True
+        letters = [c for c in text_strip if c.isalpha()]
+        if len(letters) > 4 and all(c.isupper() for c in letters):
+            return True
+        if doc is not None and len(letters) > 4 and is_effectively_all_caps(p, doc):
+            return True
+        return False
+
     @staticmethod
     def _get_bullet_num_levels(doc: Document) -> Set[Tuple[int, int]]:
         """return set of (numId, ilvl) pairs whose numFmt is bullet"""
@@ -165,8 +228,9 @@ class StructureExtractor:
         para_sec_map: Dict[int, int] = {}
         curr_sec = 1
         sec_paras: Dict[int, List[int]] = {}
+        paragraphs = doc.paragraphs
 
-        for p_idx, p in enumerate(doc.paragraphs, start=1):
+        for p_idx, p in enumerate(paragraphs, start=1):
             para_sec_map[p_idx] = curr_sec
             if curr_sec not in sec_paras:
                 sec_paras[curr_sec] = []
@@ -191,10 +255,10 @@ class StructureExtractor:
         )
 
         # scan up to 3 leading cover pages (handles main cover + inner cover separated by page breaks)
-        page_chunks: List[List[int]] = []
+        page_chunks: List[Tuple[List[int], bool]] = []
         curr_chunk: List[int] = []
         total_scanned = 0
-        for p_idx, p in enumerate(doc.paragraphs, start=1):
+        for p_idx, p in enumerate(paragraphs, start=1):
             txt = get_visible_text(p._p, include_textboxes=True).strip()
             s_name = safe_style_name(p, "").lower()
             if s_name.startswith(("heading 1", "toc heading")) or (txt and front_matter_stop.match(txt)):
@@ -204,19 +268,19 @@ class StructureExtractor:
             has_sect_br = len(p._p.xpath('.//w:sectPr')) > 0
             has_page_br = len(p._p.xpath('.//w:br[@w:type="page"]')) > 0
             if has_sect_br or has_page_br or len(curr_chunk) >= 25 or total_scanned >= 40:
-                page_chunks.append(curr_chunk)
+                page_chunks.append((curr_chunk, has_sect_br or has_page_br))
                 curr_chunk = []
                 if has_sect_br or len(page_chunks) >= 3 or total_scanned >= 40:
                     break
         if curr_chunk and len(page_chunks) < 3:
-            page_chunks.append(curr_chunk)
+            page_chunks.append((curr_chunk, False))
 
-        for page_num, chunk in enumerate(page_chunks, start=1):
+        for page_num, (chunk, ended_by_break) in enumerate(page_chunks, start=1):
             has_drawings = False
             all_text = []
             long_prose_count = 0
             for p_i in chunk:
-                p = doc.paragraphs[p_i - 1]
+                p = paragraphs[p_i - 1]
                 if len(p._p.xpath('.//w:drawing') + p._p.xpath('.//w:pict')) > 0:
                     has_drawings = True
                 vis_all = get_visible_text(p._p, include_textboxes=True)
@@ -225,7 +289,8 @@ class StructureExtractor:
                 if len(vis_plain) > 220:
                     long_prose_count += 1
             comb = ' '.join(all_text).lower()
-            has_kw = any(k in comb for k in cover_keywords)
+            kw_hits = sum(1 for k in cover_keywords if k in comb)
+            has_kw = kw_hits >= 1 if (ended_by_break or has_drawings or len(doc.sections) > 1) else kw_hits >= 2
             if long_prose_count >= 2 and not has_kw:
                 break
             if (page_num == 1 and (has_drawings or has_kw)) or (page_num > 1 and has_kw):
@@ -236,10 +301,10 @@ class StructureExtractor:
         if not cover_set and len(doc.sections) > 1 and 1 in sec_paras and len(sec_paras[1]) <= 25:
             s1_indices = sec_paras[1]
             has_drawings = any(
-                len(doc.paragraphs[p_i - 1]._p.xpath('.//w:drawing') + doc.paragraphs[p_i - 1]._p.xpath('.//w:pict')) > 0
+                len(paragraphs[p_i - 1]._p.xpath('.//w:drawing') + paragraphs[p_i - 1]._p.xpath('.//w:pict')) > 0
                 for p_i in s1_indices
             )
-            combined = ' '.join(get_visible_text(doc.paragraphs[p_i - 1]._p, include_textboxes=True) for p_i in s1_indices).lower()
+            combined = ' '.join(get_visible_text(paragraphs[p_i - 1]._p, include_textboxes=True) for p_i in s1_indices).lower()
             if has_drawings or any(k in combined for k in cover_keywords):
                 cover_set.update(s1_indices)
 
@@ -272,6 +337,9 @@ class StructureExtractor:
         after_appendix: bool = False,
         allow_xml_ilvl: bool = True,
         bullet_pairs: Optional[Set[Tuple[int, int]]] = None,
+        num_lvl_texts: Optional[Dict[Tuple[int, int], str]] = None,
+        body_font_size: float = 13.0,
+        doc: Optional[Document] = None,
     ) -> Tuple[Optional[int], Optional[str], Optional[str]]:
         """
         tier 1: detect numbered heading level from keywords, numeric prefixes, or XML ilvl
@@ -307,13 +375,20 @@ class StructureExtractor:
         if cls.UNNUMBERED_SECTION_PATTERN.match(text_strip) and is_likely_heading_text(text_strip, is_official):
             return 1, "unnumbered_academic", text_strip
 
-        # XML auto-numbering (<w:ilvl>) on Normal style (skip bullets and bibliography references)
+        # XML auto-numbering (<w:ilvl>) on Normal style: skip flat decimal lists unless multilevel/chapter or heading-styled
         if allow_xml_ilvl and p is not None and is_likely_heading_text(text_strip, is_official):
             style_name = safe_style_name(p, "Normal").lower()
             if style_name in ["normal", "body text", "chữ thường"]:
                 ilvl = cls.get_xml_ilvl(p, bullet_pairs=bullet_pairs)
                 if ilvl is not None:
-                    return ilvl + 1, "xml_ilvl", str(ilvl + 1)
+                    num_id = int(p._p.pPr.numPr.numId.val)
+                    lvl_text = (num_lvl_texts or {}).get((num_id, ilvl), "")
+                    is_multilevel_or_chapter = (
+                        len(cls._MULTILEVEL_PLACEHOLDER_RE.findall(lvl_text)) >= 2
+                        or bool(cls._CHAPTER_LVL_TEXT_RE.search(lvl_text))
+                    )
+                    if is_multilevel_or_chapter or cls._has_heading_visual_cue(p, text_strip, body_font_size, doc):
+                        return ilvl + 1, "xml_ilvl", str(ilvl + 1)
 
         return None, None, None
 
@@ -376,11 +451,12 @@ class StructureExtractor:
         - tier 3: adjacency state machine and style check
         """
         structure = DocumentStructure()
+        paragraphs = doc.paragraphs
         para_sec_map, cover_set = cls.detect_sections_and_cover(doc)
         structure.paragraph_section_map = para_sec_map
         structure.cover_page_paragraphs = sorted(list(cover_set))
         structure.cover_table_indices = sorted(list(cls.detect_cover_tables(doc, cover_set)))
-        structure.total_paragraphs_count = len(doc.paragraphs)
+        structure.total_paragraphs_count = len(paragraphs)
 
         # map tables following paragraphs to track table content under headings
         tables_after_p: Dict[int, List[int]] = {}
@@ -396,7 +472,7 @@ class StructureExtractor:
         # find dominant body font so tier 2 ignores bold lead-ins in body font
         from collections import Counter
         font_votes: Counter = Counter()
-        for p in doc.paragraphs:
+        for p in paragraphs:
             s_l = safe_style_name(p, "Normal").lower()
             if s_l in ("normal", "body text", "chữ thường") and len(p.text.strip()) > 100 and p.runs:
                 r0 = next((r for r in p.runs if r.text.strip()), None)
@@ -406,6 +482,7 @@ class StructureExtractor:
 
         # pass 1: extract tier 1 levels and collect tier 2 candidates
         bullet_pairs = cls._get_bullet_num_levels(doc)
+        num_lvl_texts = cls._get_num_lvl_texts(doc)
         para_items = []
         tier2_candidates = []
         after_appendix = False
@@ -416,7 +493,7 @@ class StructureExtractor:
             re.IGNORECASE
         )
 
-        for p_idx, p in enumerate(doc.paragraphs, start=1):
+        for p_idx, p in enumerate(paragraphs, start=1):
             if p_idx in cover_set:
                 continue
 
@@ -430,10 +507,14 @@ class StructureExtractor:
             is_official = bool(m_style)
             official_level = int(m_style.group(1)) if is_official else None
 
-            # TOC heading
-            if re.match(r"^(MỤC LỤC|TABLE OF CONTENTS)", text_strip, re.IGNORECASE) or style_lower == "toc heading":
+            # TOC heading anchor and built-in TOC styles (plain typed 'MỤC LỤC' without TOC field/SDT stays toc_found=False)
+            if style_lower == "toc heading" or style_lower.startswith("toc "):
                 structure.toc_found = True
-                structure.toc_paragraph_index = p_idx
+                if structure.toc_paragraph_index is None:
+                    structure.toc_paragraph_index = p_idx
+            elif re.match(r"^(MỤC LỤC|TABLE OF CONTENTS)\b", text_strip, re.IGNORECASE):
+                if structure.toc_paragraph_index is None:
+                    structure.toc_paragraph_index = p_idx
 
             # allow numbered headings trapped in List styles (Word AutoFormat '1.2 Title')
             is_list_heading_candidate = style_lower.startswith("list") and bool(
@@ -447,14 +528,13 @@ class StructureExtractor:
                 or (style_lower.startswith("list") and not is_list_heading_candidate)
             )
 
-            # bibliography header (ignore TOC lines like 'TÀI LIỆU THAM KHẢO\t39')
-            clean_hdr = strip_heading_prefix.sub("", text_strip).strip()
-            is_bib_header = not is_toc_entry and bool(re.match(r"^(?:DANH\s+MỤC\s+)?(TÀI\s+LIỆU\s+THAM\s+KHẢO|TÀI\s+LIỆU\s+TRÍCH\s+DẪN|REFERENCES|BIBLIOGRAPHY|WORKS\s+CITED)\b", clean_hdr, re.IGNORECASE))
+            # bibliography header (ignore cover, TOC, list bullets, and prose)
+            is_bib_header = not is_toc_entry and is_bibliography_heading(p, text_strip, cover_set=cover_set, p_idx=p_idx)
             if is_bib_header:
                 structure.bibliography_heading_index = p_idx
                 in_bibliography = True
 
-            if not is_toc_entry and re.match(r"^(PHỤ\s+LỤC|APPENDI(?:X|CES))\b", clean_hdr, re.IGNORECASE):
+            if not is_toc_entry and is_appendix_heading(p, text_strip):
                 after_appendix = True
                 in_bibliography = False
 
@@ -468,6 +548,9 @@ class StructureExtractor:
                     after_appendix=after_appendix,
                     allow_xml_ilvl=(not in_bibliography or is_bib_header),
                     bullet_pairs=bullet_pairs,
+                    num_lvl_texts=num_lvl_texts,
+                    body_font_size=body_font_size,
+                    doc=doc,
                 )
                 # treat 1.1.. lines in List style as headings for heading inspection
                 if t1_lvl is None and is_list_heading_candidate:
@@ -484,7 +567,6 @@ class StructureExtractor:
             # compute visual size anchor from official/Tier 1 Heading 1 paragraphs
             p_size_val = None
             if is_official or t1_lvl == 1:
-                from backend.app.services.docx_parser.style_extractor import get_effective_font_size
                 r_first = next((r for r in p.runs if r.text.strip()), None)
                 p_size_val = get_effective_font_size(r_first, p, doc) if r_first else None
 
@@ -704,8 +786,8 @@ class StructureExtractor:
                     "visual_sig": v_sig
                 }
 
-        # detect Word built-in TOC / bibliography wrapped in <w:sdt>
-        if not structure.toc_found and doc_has_sdt_toc(doc):
+        # detect Word built-in TOC (<w:sdt> or TOC field) and bibliography wrapped in <w:sdt>
+        if not structure.toc_found and (doc_has_sdt_toc(doc) or doc_has_toc_field(doc)):
             structure.toc_found = True
         if structure.bibliography_heading_index is None:
             sdt_bib_found, _, sdt_anchor_p = extract_sdt_bibliography(doc)

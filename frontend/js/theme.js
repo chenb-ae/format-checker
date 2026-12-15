@@ -83,12 +83,15 @@ function openSettingsDropdown() {
     if (btn) btn.setAttribute("aria-expanded", "true");
 }
 
-function closeSettingsDropdown() {
+function closeSettingsDropdown({ restoreFocus = false } = {}) {
     const dd = document.getElementById("settingsDropdown");
     if (dd && !dd.classList.contains("hidden")) {
         dd.classList.add("hidden");
         const btn = document.getElementById("btnOpenSettings");
-        if (btn) btn.setAttribute("aria-expanded", "false");
+        if (btn) {
+            btn.setAttribute("aria-expanded", "false");
+            if (restoreFocus) btn.focus();
+        }
     }
 }
 
@@ -96,15 +99,24 @@ function openNavDrawer() {
     const drawer = document.getElementById("navDrawer");
     if (drawer) {
         drawer.classList.remove("hidden");
+        const openBtn = document.getElementById("btnOpenNavDrawer");
+        if (openBtn) openBtn.setAttribute("aria-expanded", "true");
         if (typeof updateHistoryCountBadge === "function") {
             updateHistoryCountBadge();
         }
+        const closeBtn = document.getElementById("btnCloseNavDrawer");
+        if (closeBtn) closeBtn.focus({ preventScroll: true });
     }
 }
 
-function closeNavDrawer() {
+function closeNavDrawer({ restoreFocus = false } = {}) {
     const drawer = document.getElementById("navDrawer");
-    if (drawer) {
+    if (drawer && !drawer.classList.contains("hidden")) {
         drawer.classList.add("hidden");
+        const openBtn = document.getElementById("btnOpenNavDrawer");
+        if (openBtn) {
+            openBtn.setAttribute("aria-expanded", "false");
+            if (restoreFocus) openBtn.focus();
+        }
     }
 }

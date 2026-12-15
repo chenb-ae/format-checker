@@ -89,6 +89,7 @@ class InspectionDB {
         fixedBlob = null,
         checkFormat = true,
         checkCitation = true,
+        citationVerification = null,
     }) {
         const db = await this.openDB();
         const originalSize = (originalBlob && originalBlob.size) || fileSize || 0;
@@ -110,6 +111,7 @@ class InspectionDB {
             report,
             checkFormat,
             checkCitation,
+            citationVerification,
         };
 
         const blobRecord = {
@@ -124,6 +126,31 @@ class InspectionDB {
             tx.objectStore(BLOB_STORE_NAME).put(blobRecord);
 
             tx.oncomplete = () => resolve(id);
+            tx.onerror = (e) => reject(e.target.error);
+        });
+    }
+
+    // persist citation verification JSON and merged report in metadata store without touching blobs
+    async updateCitationVerification(id, citationVerification, updatedReport = null) {
+        if (!id) return;
+        const db = await this.openDB();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_NAME, "readwrite");
+            const store = tx.objectStore(STORE_NAME);
+            const getReq = store.get(id);
+            getReq.onsuccess = () => {
+                const rec = getReq.result;
+                if (!rec) return;
+                rec.citationVerification = citationVerification;
+                if (updatedReport) {
+                    rec.report = updatedReport;
+                    rec.passed = updatedReport.passed;
+                    rec.totalErrors = updatedReport.total_errors;
+                    rec.totalWarnings = updatedReport.total_warnings;
+                }
+                store.put(rec);
+            };
+            tx.oncomplete = () => resolve();
             tx.onerror = (e) => reject(e.target.error);
         });
     }

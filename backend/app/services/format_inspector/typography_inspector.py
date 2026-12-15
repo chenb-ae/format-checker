@@ -21,7 +21,7 @@ class TypographyInspector:
     @staticmethod
     def _is_list_paragraph(p) -> bool:
         """true if paragraph uses a List style or <w:numPr>"""
-        style_name = p.style.name.lower() if (p is not None and p.style and p.style.name) else ""
+        style_name = safe_style_name(p, "").lower()
         if "list" in style_name:
             return True
         if p is not None and p._p.pPr is not None and p._p.pPr.numPr is not None:

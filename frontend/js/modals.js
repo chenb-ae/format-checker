@@ -1,6 +1,32 @@
 // unified preset modal (view/edit/save-as) and export options modal
 
-const CUSTOM_PRESET_FONTS = ["Times New Roman", "Arial"];
+const CUSTOM_PRESET_FONTS = [
+    "Times New Roman",
+    "Arial",
+    "Calibri",
+    "Cambria",
+    "Aptos",
+    "Tahoma",
+    "Verdana",
+    "Georgia",
+    "Segoe UI",
+    "Palatino Linotype"
+];
+
+const SANS_SERIF_FONT_HINTS = ["arial", "calibri", "aptos", "tahoma", "verdana", "segoe ui", "inter", "helvetica"];
+const SAFE_CSS_ALIGNMENTS = new Set(["left", "center", "right", "justify"]);
+const DEFAULT_CAPTION_RULE = {
+    table_caption_position: "ABOVE",
+    table_caption_font_size_pt: 12.0,
+    table_caption_bold: false,
+    table_caption_alignment: "LEFT",
+    figure_caption_position: "BELOW",
+    figure_caption_font_size_pt: 12.0,
+    figure_caption_bold: false,
+    figure_caption_alignment: "CENTER",
+    note_font_size_pt: 10.0,
+    note_italic: true
+};
 
 const CUSTOM_PRESET_MARGIN_SPECS = [
     { id: "cpTopMargin", labelKey: "cpTopMarginLabel", fallback: "Lề Trên (cm)", defaultVal: "2.5" },
@@ -109,7 +135,7 @@ function renderCustomPresetMarginInputs() {
     grid.innerHTML = CUSTOM_PRESET_MARGIN_SPECS.map((m) => `
         <div class="form-field">
             <label for="${m.id}" data-i18n="${m.labelKey}">${m.fallback}</label>
-            <input type="number" step="0.1" min="0" max="10" id="${m.id}" value="${m.defaultVal}">
+            <input type="number" step="0.1" min="0" max="10" required id="${m.id}" value="${m.defaultVal}">
         </div>
     `).join("");
 }
@@ -158,7 +184,7 @@ function renderCustomPresetHeadingCards() {
                     </div>
                     <div class="form-field-xs">
                         <label for="cpH${spec.num}Size" data-i18n="cpHeadingSizeLabel">Cỡ chữ (pt)</label>
-                        <input type="number" step="0.5" min="8" max="36" id="cpH${spec.num}Size" value="${spec.defaultSize.toFixed(1)}">
+                        <input type="number" step="0.5" min="8" max="36" required id="cpH${spec.num}Size" value="${spec.defaultSize.toFixed(1)}">
                     </div>
                     <div class="form-field-xs">
                         <label for="cpH${spec.num}Align" data-i18n="cpHeadingAlignLabel">Căn lề</label>
@@ -166,7 +192,7 @@ function renderCustomPresetHeadingCards() {
                     </div>
                     <div class="form-field-xs">
                         <label for="cpH${spec.num}Indent" data-i18n="cpHeadingIndentLabel">Thụt lề (cm)</label>
-                        <input type="number" step="0.1" min="0" max="5" id="cpH${spec.num}Indent" value="${spec.defaultIndent.toFixed(1)}">
+                        <input type="number" step="0.1" min="0" max="5" required id="cpH${spec.num}Indent" value="${spec.defaultIndent.toFixed(1)}">
                     </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-3 mt-2">
@@ -205,12 +231,18 @@ function formatPresetNumber(val, decimals = null) {
 }
 
 function getPreviewFontCss(fontName) {
-    const clean = String(fontName || "Times New Roman").replace(/['"]/g, "");
+    const clean = String(fontName || "Times New Roman").replace(/['";<>]/g, "").trim() || "Times New Roman";
     const lower = clean.toLowerCase();
-    const fallback = (lower.includes("arial") || lower.includes("calibri") || lower.includes("inter"))
+    const isSans = SANS_SERIF_FONT_HINTS.some((hint) => lower.includes(hint));
+    const fallback = isSans
         ? "Helvetica, Arial, sans-serif"
-        : "Times, Georgia, serif";
+        : "'Times New Roman', Georgia, serif";
     return `'${clean}', ${fallback}`;
+}
+
+function toSafeCssAlign(alignVal, fallback = "left") {
+    const lower = String(alignVal || "").trim().toLowerCase();
+    return SAFE_CSS_ALIGNMENTS.has(lower) ? lower : fallback;
 }
 
 function resolvePresetForPreview(presetId) {
@@ -223,11 +255,10 @@ function resolvePresetForPreview(presetId) {
                 ...base,
                 ...custom,
                 paper_size: custom.paper_size || base.paper_size || "A4",
-                caption: custom.caption || base.caption || {
-                    table_caption_position: "ABOVE",
-                    table_caption_font_size_pt: 12,
-                    figure_caption_position: "BELOW",
-                    figure_caption_font_size_pt: 12
+                caption: {
+                    ...DEFAULT_CAPTION_RULE,
+                    ...(base.caption || {}),
+                    ...(custom.caption || {})
                 }
             }
         };
@@ -261,7 +292,7 @@ function renderPresetPreviewFromData(preset, opts = {}) {
         return;
     }
 
-    const paper = preset.paper_size || "A4";
+    const paper = String(preset.paper_size || "A4").toUpperCase() === "LETTER" ? "Letter" : "A4";
     const pm = preset.page_margin || {};
     const bt = preset.body_text || {};
     const bodyFont = (Array.isArray(bt.font_family) && bt.font_family.length > 0)
@@ -269,9 +300,11 @@ function renderPresetPreviewFromData(preset, opts = {}) {
         : (bt.font_family || "Times New Roman");
     const bodySizePt = Number(bt.font_size_pt) || 13;
     const bodyLineVal = Number(bt.line_spacing_value) || 1.2;
+    const bodySpaceBefore = Number.isFinite(Number(bt.space_before_pt)) ? Number(bt.space_before_pt) : 6;
+    const bodySpaceAfter = Number.isFinite(Number(bt.space_after_pt)) ? Number(bt.space_after_pt) : 0;
     const bodyIndentCm = Number(bt.first_line_indent_cm) || 0;
     const bodyAlign = String(bt.alignment || "JUSTIFY").toUpperCase();
-    const bodyAlignCss = bodyAlign.toLowerCase();
+    const bodyAlignCss = toSafeCssAlign(bodyAlign, "justify");
 
     const pageLine = [
         paper,
@@ -284,11 +317,13 @@ function renderPresetPreviewFromData(preset, opts = {}) {
     const indentSummary = bodyIndentCm > 0
         ? `${term("firstLineIndent")} ${formatPresetNumber(bodyIndentCm)} cm`
         : t("presetSpecNoIndent", "Không thụt đầu dòng");
+    const spacingSummary = `${t("presetSpecSpacingShort", "Trước/Sau")} ${formatPresetNumber(bodySpaceBefore)}/${formatPresetNumber(bodySpaceAfter)}pt`;
 
     const normalLine = [
         bodyFont,
         `${formatPresetNumber(bodySizePt)}pt`,
         `${term("lineSpacing")} ${formatPresetNumber(bodyLineVal)}`,
+        spacingSummary,
         indentSummary,
         getWordAlignLabel(bodyAlign)
     ].join(" • ");
@@ -304,7 +339,7 @@ function renderPresetPreviewFromData(preset, opts = {}) {
             : (h.font_family || bodyFont);
         const hSizePt = Number(h.font_size_pt) || bodySizePt;
         const hAlign = String(h.alignment || "LEFT").toUpperCase();
-        const hAlignCss = hAlign.toLowerCase();
+        const hAlignCss = toSafeCssAlign(hAlign, "left");
         const hIndentCm = Number(h.indent_cm) || 0;
 
         const sampleKey = `presetSampleH${Math.min(5, Math.max(1, levelNum))}`;
@@ -348,18 +383,26 @@ function renderPresetPreviewFromData(preset, opts = {}) {
         `font-family: ${getPreviewFontCss(bodyFont)}`,
         `font-size: ${bodySizePt}pt`,
         `line-height: ${bodyLineVal}`,
+        `margin-top: ${Math.min(36, Math.max(0, bodySpaceBefore))}pt`,
+        `margin-bottom: ${Math.min(36, Math.max(0, bodySpaceAfter))}pt`,
         `text-align: ${bodyAlignCss}`,
         `text-indent: ${bodyIndentCm > 0 ? `${bodyIndentCm}cm` : "0"}`,
         "color: #1e293b"
     ].join("; ");
 
-    const cap = preset.caption || {};
+    const cap = { ...DEFAULT_CAPTION_RULE, ...(preset.caption || {}) };
     const posText = (pos) => (String(pos || "").toUpperCase() === "BELOW"
         ? t("presetSpecPosBelow", "Phía dưới")
         : t("presetSpecPosAbove", "Phía trên"));
 
-    const tblSize = cap.table_caption_font_size_pt ? ` (${formatPresetNumber(cap.table_caption_font_size_pt)}pt)` : "";
-    const figSize = cap.figure_caption_font_size_pt ? ` (${formatPresetNumber(cap.figure_caption_font_size_pt)}pt)` : "";
+    const buildCapDetail = (pos, sz, bold, align) => {
+        const parts = [posText(pos), `${formatPresetNumber(sz)}pt`, getWordAlignLabel(align)];
+        if (bold) parts.push(term("bold"));
+        return parts.join(", ");
+    };
+    const tblDetail = buildCapDetail(cap.table_caption_position, cap.table_caption_font_size_pt, cap.table_caption_bold, cap.table_caption_alignment);
+    const figDetail = buildCapDetail(cap.figure_caption_position, cap.figure_caption_font_size_pt, cap.figure_caption_bold, cap.figure_caption_alignment);
+    const noteDetail = `${formatPresetNumber(cap.note_font_size_pt)}pt${cap.note_italic ? `, ${term("italic")}` : ""}`;
     const citStyle = String(preset.citation_style || (preset.citation && preset.citation.style) || "IEEE").toUpperCase();
     let citLabel = citStyle;
     if (citStyle === "IEEE") {
@@ -370,11 +413,19 @@ function renderPresetPreviewFromData(preset, opts = {}) {
         citLabel = term("footnote");
     }
 
-    const bottomRowHtml = [
-        `<span><strong class="text-heading">${escapeHtml(t("presetSpecTableCaption", "Tên bảng"))}:</strong> ${escapeHtml(posText(cap.table_caption_position || "ABOVE"))}${escapeHtml(tblSize)}</span>`,
-        `<span><strong class="text-heading">${escapeHtml(t("presetSpecFigureCaption", "Tên hình"))}:</strong> ${escapeHtml(posText(cap.figure_caption_position || "BELOW"))}${escapeHtml(figSize)}</span>`,
+    const bottomRowParts = [
+        `<span><strong class="text-heading">${escapeHtml(t("presetSpecTableCaption", "Tên bảng"))}:</strong> ${escapeHtml(tblDetail)}</span>`,
+        `<span><strong class="text-heading">${escapeHtml(t("presetSpecFigureCaption", "Tên hình"))}:</strong> ${escapeHtml(figDetail)}</span>`,
+        `<span><strong class="text-heading">${escapeHtml(t("presetSpecSourceNote", "Nguồn"))}:</strong> ${escapeHtml(noteDetail)}</span>`,
         `<span><strong class="text-heading">${escapeHtml(t("presetSpecCitations", "Trích dẫn"))}:</strong> ${escapeHtml(citLabel)}</span>`
-    ].join(`<span class="text-subtle" aria-hidden="true">•</span>`);
+    ];
+    if (preset.require_chapter_new_page) {
+        bottomRowParts.push(`<span><strong class="text-heading">${escapeHtml(t("presetSpecChapterNewPage", "Ngắt trang đầu chương"))}</strong></span>`);
+    }
+    if (preset.require_page_numbering) {
+        bottomRowParts.push(`<span><strong class="text-heading">${escapeHtml(t("presetSpecPageNumCheck", "Kiểm tra số trang"))}</strong></span>`);
+    }
+    const bottomRowHtml = bottomRowParts.join(`<span class="text-subtle" aria-hidden="true">•</span>`);
 
     const summarySectionHtml = opts.hideSummaryCards
         ? ""
@@ -394,10 +445,10 @@ function renderPresetPreviewFromData(preset, opts = {}) {
         ${summarySectionHtml}
 
         <div class="rounded-lg p-3.5 sm:p-4 space-y-2.5" style="color-scheme: only light; background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;">
-            <div style="font-family: 'Inter', system-ui, sans-serif; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b;">${escapeHtml(t("presetSpecPreviewTitle", "Xem trước định dạng"))}</div>
+            <div style="font-family: 'Inter', system-ui, sans-serif; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b;">${escapeHtml(t("presetSpecPreviewTitle", "Xem trước định dạng"))} • ${escapeHtml(paper)}</div>
             ${headingRowsHtml}
             <div class="pt-1">
-                <div style="font-family: 'Inter', system-ui, sans-serif; font-size: 10px; color: #64748b; margin-bottom: 3px;">${escapeHtml(term("normal"))} • ${escapeHtml(formatPresetNumber(bodySizePt))}pt • ${escapeHtml(term("lineSpacing"))} ${escapeHtml(formatPresetNumber(bodyLineVal))}</div>
+                <div style="font-family: 'Inter', system-ui, sans-serif; font-size: 10px; color: #64748b; margin-bottom: 3px;">${escapeHtml(term("normal"))} • ${escapeHtml(formatPresetNumber(bodySizePt))}pt • ${escapeHtml(term("lineSpacing"))} ${escapeHtml(formatPresetNumber(bodyLineVal))} • ${escapeHtml(spacingSummary)}</div>
                 <div style="${normalSampleStyle}">${escapeHtml(t("presetSampleNormal", ""))}</div>
             </div>
         </div>
@@ -504,15 +555,14 @@ function syncPresetModalChrome() {
     }
 }
 
-function ensureSelectOption(selectEl, val) {
-    if (!selectEl || !val) return;
-    if (!Array.from(selectEl.options).some((opt) => opt.value === val)) {
-        const opt = document.createElement("option");
-        opt.value = val;
-        opt.textContent = val;
-        selectEl.appendChild(opt);
-    }
-    selectEl.value = val;
+function populateFontSelect(selectEl, val) {
+    if (!selectEl) return;
+    const targetVal = String(val || "Times New Roman").trim() || "Times New Roman";
+    const fonts = CUSTOM_PRESET_FONTS.includes(targetVal)
+        ? CUSTOM_PRESET_FONTS
+        : [...CUSTOM_PRESET_FONTS, targetVal];
+    selectEl.innerHTML = fonts.map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join("");
+    selectEl.value = targetVal;
 }
 
 function populatePresetEditForm(preset, mode) {
@@ -531,6 +581,7 @@ function populatePresetEditForm(preset, mode) {
 
     const pm = (preset && preset.page_margin) || {};
     const bt = (preset && preset.body_text) || {};
+    const cap = { ...DEFAULT_CAPTION_RULE, ...((preset && preset.caption) || {}) };
     const bodyFont = (Array.isArray(bt.font_family) && bt.font_family.length > 0)
         ? bt.font_family[0]
         : (bt.font_family || "Times New Roman");
@@ -542,14 +593,19 @@ function populatePresetEditForm(preset, mode) {
             : `${preset.name || ""} (${isEn ? "Custom" : "Tùy chỉnh"})`;
     }
     setVal("cpName", initialName);
+    setVal("cpPaperSize", String((preset && preset.paper_size) || "A4").toUpperCase() === "LETTER" ? "LETTER" : "A4");
+    setChk("cpRequirePageNumbering", Boolean(preset && preset.require_page_numbering));
+    setChk("cpRequireChapterNewPage", Boolean(preset && preset.require_chapter_new_page));
     setVal("cpTopMargin", pm.top_cm ?? 2.5);
     setVal("cpBottomMargin", pm.bottom_cm ?? 2.5);
     setVal("cpLeftMargin", pm.left_cm ?? 3.5);
     setVal("cpRightMargin", pm.right_cm ?? 2.0);
 
-    ensureSelectOption(document.getElementById("cpFontName"), bodyFont);
+    populateFontSelect(document.getElementById("cpFontName"), bodyFont);
     setVal("cpFontSize", bt.font_size_pt ?? 13.0);
     setVal("cpLineSpacing", bt.line_spacing_value ?? 1.2);
+    setVal("cpSpaceBefore", bt.space_before_pt ?? 6.0);
+    setVal("cpSpaceAfter", bt.space_after_pt ?? 0.0);
     setVal("cpFirstLineIndent", bt.first_line_indent_cm ?? 1.0);
     setVal("cpBodyAlignment", String(bt.alignment || "JUSTIFY").toUpperCase() === "LEFT" ? "LEFT" : "JUSTIFY");
 
@@ -566,7 +622,7 @@ function populatePresetEditForm(preset, mode) {
         const hFont = h
             ? ((Array.isArray(h.font_family) && h.font_family.length > 0) ? h.font_family[0] : (h.font_family || bodyFont))
             : bodyFont;
-        ensureSelectOption(document.getElementById(`cpH${spec.num}Font`), hFont);
+        populateFontSelect(document.getElementById(`cpH${spec.num}Font`), hFont);
         setVal(`cpH${spec.num}Size`, Number(h ? h.font_size_pt : spec.defaultSize).toFixed(1));
         setVal(`cpH${spec.num}Align`, String((h && h.alignment) || spec.defaultAlign).toUpperCase() === "CENTER" ? "CENTER" : "LEFT");
         setVal(`cpH${spec.num}Indent`, Number(h && h.indent_cm !== undefined ? h.indent_cm : spec.defaultIndent).toFixed(2).replace(/\.00$/, ".0"));
@@ -574,6 +630,23 @@ function populatePresetEditForm(preset, mode) {
         setChk(`cpH${spec.num}Italic`, h ? h.italic : spec.defaultItalic);
         setChk(`cpH${spec.num}Uppercase`, h ? h.uppercase : spec.defaultUppercase);
     });
+
+    const normCapAlign = (val, fb) => {
+        const u = String(val || fb).toUpperCase();
+        return ["LEFT", "CENTER", "RIGHT"].includes(u) ? u : fb;
+    };
+    setVal("cpTableCapPos", String(cap.table_caption_position || "ABOVE").toUpperCase() === "BELOW" ? "BELOW" : "ABOVE");
+    setVal("cpTableCapSize", Number(cap.table_caption_font_size_pt ?? 12.0).toFixed(1));
+    setVal("cpTableCapAlign", normCapAlign(cap.table_caption_alignment, "LEFT"));
+    setChk("cpTableCapBold", cap.table_caption_bold);
+
+    setVal("cpFigureCapPos", String(cap.figure_caption_position || "BELOW").toUpperCase() === "ABOVE" ? "ABOVE" : "BELOW");
+    setVal("cpFigureCapSize", Number(cap.figure_caption_font_size_pt ?? 12.0).toFixed(1));
+    setVal("cpFigureCapAlign", normCapAlign(cap.figure_caption_alignment, "CENTER"));
+    setChk("cpFigureCapBold", cap.figure_caption_bold);
+
+    setVal("cpNoteSize", Number(cap.note_font_size_pt ?? 10.0).toFixed(1));
+    setChk("cpNoteItalic", cap.note_italic);
 
     const citStyle = String((preset && (preset.citation_style || (preset.citation && preset.citation.style))) || "IEEE").toUpperCase();
     setVal("cpCitationStyle", ["IEEE", "APA", "FOOTNOTE"].includes(citStyle) ? citStyle : "IEEE");
@@ -584,6 +657,7 @@ function populatePresetEditForm(preset, mode) {
 function buildPresetPayloadFromForm(idOverride = null) {
     const isEn = window.i18n && window.i18n.getLanguage() === "en";
     const name = (document.getElementById("cpName")?.value || "").trim();
+    const paperSize = document.getElementById("cpPaperSize")?.value === "LETTER" ? "LETTER" : "A4";
     const topMargin = parseNumericInput("cpTopMargin", 2.5);
     const bottomMargin = parseNumericInput("cpBottomMargin", 2.5);
     const leftMargin = parseNumericInput("cpLeftMargin", 3.5);
@@ -592,6 +666,8 @@ function buildPresetPayloadFromForm(idOverride = null) {
     const fontName = document.getElementById("cpFontName")?.value || "Times New Roman";
     const fontSize = parseNumericInput("cpFontSize", 13.0);
     const lineSpacing = parseNumericInput("cpLineSpacing", 1.2);
+    const spaceBefore = Math.max(0, parseNumericInput("cpSpaceBefore", 6.0));
+    const spaceAfter = Math.max(0, parseNumericInput("cpSpaceAfter", 0.0));
     const firstLineIndent = parseNumericInput("cpFirstLineIndent", 1.0);
     const bodyAlignment = document.getElementById("cpBodyAlignment")?.value || "JUSTIFY";
 
@@ -621,14 +697,26 @@ function buildPresetPayloadFromForm(idOverride = null) {
     const src = editingSourcePreset || {};
     const basePresetId = src.basePresetId || "ctu_cict";
     const srcBody = src.bodyText || {};
+    const tableCapPos = document.getElementById("cpTableCapPos")?.value === "BELOW" ? "BELOW" : "ABOVE";
+    const figureCapPos = document.getElementById("cpFigureCapPos")?.value === "ABOVE" ? "ABOVE" : "BELOW";
+    const readCapAlign = (id, fb) => {
+        const val = String(document.getElementById(id)?.value || fb).toUpperCase();
+        return ["LEFT", "CENTER", "RIGHT"].includes(val) ? val : fb;
+    };
+
+    const generatedId = window.presetStore && typeof window.presetStore.generateCustomPresetId === "function"
+        ? window.presetStore.generateCustomPresetId()
+        : `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
     return {
-        id: idOverride || `custom_${Date.now()}`,
+        id: idOverride || generatedId,
         name,
         description: isEn ? `Custom preset: ${name}` : `Quy chuẩn tùy chỉnh: ${name}`,
         base_preset_id: basePresetId,
-        paper_size: src.paperSize || "A4",
+        paper_size: paperSize,
         orientation: src.orientation || "PORTRAIT",
+        require_chapter_new_page: Boolean(document.getElementById("cpRequireChapterNewPage")?.checked),
+        require_page_numbering: Boolean(document.getElementById("cpRequirePageNumbering")?.checked),
         citation_style: citationStyle,
         page_margin: {
             top_cm: topMargin,
@@ -644,24 +732,31 @@ function buildPresetPayloadFromForm(idOverride = null) {
             line_spacing_type: "MULTIPLE",
             line_spacing_value: lineSpacing,
             line_spacing_tolerance: 0.1,
-            space_before_pt: srcBody.space_before_pt ?? 6.0,
-            space_after_pt: srcBody.space_after_pt ?? 0.0,
+            space_before_pt: spaceBefore,
+            space_after_pt: spaceAfter,
             spacing_tolerance_pt: srcBody.spacing_tolerance_pt ?? 2.0,
             first_line_indent_cm: Math.max(0, firstLineIndent),
             indent_tolerance_cm: 0.25,
             alignment: bodyAlignment
         },
         headings,
-        caption: src.caption || {
-            table_caption_position: "ABOVE",
-            table_caption_font_size_pt: 12.0,
-            figure_caption_position: "BELOW",
-            figure_caption_font_size_pt: 12.0
+        caption: {
+            ...DEFAULT_CAPTION_RULE,
+            table_caption_position: tableCapPos,
+            table_caption_font_size_pt: parseNumericInput("cpTableCapSize", 12.0),
+            table_caption_bold: Boolean(document.getElementById("cpTableCapBold")?.checked),
+            table_caption_alignment: readCapAlign("cpTableCapAlign", "LEFT"),
+            figure_caption_position: figureCapPos,
+            figure_caption_font_size_pt: parseNumericInput("cpFigureCapSize", 12.0),
+            figure_caption_bold: Boolean(document.getElementById("cpFigureCapBold")?.checked),
+            figure_caption_alignment: readCapAlign("cpFigureCapAlign", "CENTER"),
+            note_font_size_pt: parseNumericInput("cpNoteSize", 10.0),
+            note_italic: Boolean(document.getElementById("cpNoteItalic")?.checked)
         },
         citation: {
             style: citationStyle,
             in_text_pattern: citationStyle === "APA"
-                ? "\\((?:[A-ZÀ-Ỹa-zà-ỹ\\s&]+,\\s*\\d{4}[a-z]?(?:;\\s*)?)+\\)"
+                ? "\\((?:[A-ZÀ-Ỹa-zà-ỹ\\s&]+,\\s*\\d{4}[a-z]?(?:;\\s*[A-ZÀ-Ỹa-zà-ỹ\\s&]+,\\s*\\d{4}[a-z]?)*)\\)"
                 : (citationStyle === "FOOTNOTE"
                     ? ""
                     : "\\[(\\d+(?:\\s*[-–—]\\s*\\d+)?(?:\\s*,\\s*\\d+(?:\\s*[-–—]\\s*\\d+)?)*)\\]"),
@@ -674,8 +769,100 @@ function buildPresetPayloadFromForm(idOverride = null) {
     };
 }
 
-function updateLiveEditPreview() {
+function clearPresetEditError(targetEl = null) {
+    if (targetEl && targetEl.hasAttribute && targetEl.hasAttribute("aria-invalid")) {
+        targetEl.removeAttribute("aria-invalid");
+    } else {
+        const form = document.getElementById("presetEditForm");
+        if (form) {
+            form.querySelectorAll('[aria-invalid="true"]').forEach((el) => el.removeAttribute("aria-invalid"));
+        }
+    }
+    const errEl = document.getElementById("presetEditError");
+    if (errEl) {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+    }
+}
+
+function showPresetEditError(inputEl, message) {
+    if (inputEl) {
+        const parentDetails = inputEl.closest ? inputEl.closest("details") : null;
+        if (parentDetails) parentDetails.open = true;
+        inputEl.setAttribute("aria-invalid", "true");
+        inputEl.focus();
+    }
+    const errEl = document.getElementById("presetEditError");
+    if (errEl) {
+        errEl.textContent = message;
+        errEl.classList.remove("hidden");
+    }
+}
+
+function getFieldLabelText(inputEl, fallback) {
+    const label = inputEl && inputEl.id
+        ? document.querySelector(`label[for="${inputEl.id}"]`)
+        : null;
+    return ((label && label.textContent) || fallback || "").replace(/:\s*$/, "").trim();
+}
+
+function validatePresetEditForm() {
+    clearPresetEditError();
+    const t = (key, fb) => (window.i18n ? window.i18n.t(key, fb) : fb);
+    const isEn = window.i18n && window.i18n.getLanguage() === "en";
+
+    const nameInput = document.getElementById("cpName");
+    if (!nameInput || !nameInput.value.trim()) {
+        showPresetEditError(nameInput, t("cpErrNameRequired", isEn ? "Please enter a preset name." : "Vui lòng nhập tên quy chuẩn."));
+        return false;
+    }
+
+    const levelCount = parseInt(document.getElementById("cpHeadingLevelsCount")?.value, 10) || 3;
+    const numericFields = [
+        { id: "cpTopMargin", min: 0, max: 10 },
+        { id: "cpBottomMargin", min: 0, max: 10 },
+        { id: "cpLeftMargin", min: 0, max: 10 },
+        { id: "cpRightMargin", min: 0, max: 10 },
+        { id: "cpFontSize", min: 8, max: 24 },
+        { id: "cpLineSpacing", min: 1.0, max: 3.0 },
+        { id: "cpSpaceBefore", min: 0, max: 36 },
+        { id: "cpSpaceAfter", min: 0, max: 36 },
+        { id: "cpFirstLineIndent", min: 0, max: 5 },
+        { id: "cpTableCapSize", min: 8, max: 20, groupKey: "cpCapTableTitle" },
+        { id: "cpFigureCapSize", min: 8, max: 20, groupKey: "cpCapFigureTitle" },
+        { id: "cpNoteSize", min: 8, max: 16, groupKey: "cpCapNoteTitle" }
+    ];
+    for (let n = 1; n <= levelCount; n++) {
+        numericFields.push({ id: `cpH${n}Size`, min: 8, max: 36, headingNum: n });
+        numericFields.push({ id: `cpH${n}Indent`, min: 0, max: 5, headingNum: n });
+    }
+
+    for (const spec of numericFields) {
+        const el = document.getElementById(spec.id);
+        if (!el) continue;
+        const raw = String(el.value ?? "").trim();
+        const baseLabel = getFieldLabelText(el, spec.id);
+        const label = spec.headingNum
+            ? `Heading ${spec.headingNum} — ${baseLabel}`
+            : (spec.groupKey ? `${t(spec.groupKey, spec.groupKey)} — ${baseLabel}` : baseLabel);
+
+        if (raw === "") {
+            showPresetEditError(el, `${t("cpErrNumberRequired", isEn ? "Please enter a valid number for" : "Vui lòng nhập giá trị hợp lệ cho")} ${label} (${spec.min}–${spec.max}).`);
+            return false;
+        }
+        const val = Number(raw);
+        if (!Number.isFinite(val) || val < spec.min || val > spec.max) {
+            showPresetEditError(el, `${label} ${t("cpErrNumberRange", isEn ? "must be between" : "phải nằm trong khoảng")} ${spec.min}–${spec.max}.`);
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function updateLiveEditPreview(e) {
     if (presetModalMode === "view") return;
+    if (e && e.target) clearPresetEditError(e.target);
     const draft = buildPresetPayloadFromForm("draft_preview");
     renderPresetPreviewFromData(draft, { hideSummaryCards: true });
 }
@@ -717,6 +904,7 @@ function openPresetEditor(mode = "edit", sourceId = null) {
         populatePresetEditForm(preset, "edit");
     }
 
+    clearPresetEditError();
     syncPresetModalChrome();
     updateLiveEditPreview();
     if (!modal.open) modal.showModal();
@@ -724,25 +912,31 @@ function openPresetEditor(mode = "edit", sourceId = null) {
     if (nameInput) nameInput.focus();
 }
 
+function isResultsScreenVisible() {
+    const resultsScreen = document.getElementById("resultsScreen");
+    return Boolean(resultsScreen && !resultsScreen.classList.contains("hidden"));
+}
+
 function saveEditedPreset(asNew = true) {
-    const nameInput = document.getElementById("cpName");
-    if (!nameInput) return;
-    if (!nameInput.value.trim()) {
-        nameInput.reportValidity();
-        nameInput.focus();
-        return;
-    }
+    if (!validatePresetEditForm()) return;
 
     const canOverwrite = !asNew && presetModalMode === "edit" && editingSourcePreset && editingSourcePreset.isCustom && editingSourcePreset.id;
-    const targetId = canOverwrite ? editingSourcePreset.id : `custom_${Date.now()}`;
+    const targetId = canOverwrite
+        ? editingSourcePreset.id
+        : (window.presetStore && typeof window.presetStore.generateCustomPresetId === "function"
+            ? window.presetStore.generateCustomPresetId()
+            : `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
     const payload = buildPresetPayloadFromForm(targetId);
     window.presetStore.saveCustomPreset(payload);
 
     const activePresetId = window.presetStore ? window.presetStore.getActivePresetId() : "ctu_cict";
     if (canOverwrite && payload.id === activePresetId) {
         dirtyActivePresetId = payload.id;
-        updatePresetLabel();
         renderStagingPresetPicker();
+        // delay results header label update until re-inspection succeeds
+        if (!isResultsScreenVisible() || !currentInspection || !currentInspection.originalBlob) {
+            updatePresetLabel();
+        }
     }
 
     openPresetModal(payload.id, {
@@ -775,6 +969,7 @@ function openPresetModal(initialPresetId = null, opts = {}) {
 
     presetModalMode = "view";
     editingSourcePreset = null;
+    clearPresetEditError();
     syncPresetModalChrome();
 
     const t = (key, fb) => (window.i18n ? window.i18n.t(key, fb) : fb);
@@ -832,23 +1027,29 @@ async function handleDeleteSelectedPreset() {
     if (!confirm(`${t("presetDeleteConfirm", "Bạn có chắc muốn xóa quy chuẩn")} '${preset.name}'?`)) return;
 
     const wasActive = targetId === window.presetStore.getActivePresetId();
-    window.presetStore.deleteCustomPreset(targetId);
-    if (dirtyActivePresetId === targetId) dirtyActivePresetId = null;
-
     if (wasActive) {
         const fallbackId = (serverPresets[0] && serverPresets[0].id) || "ctu_cict";
+        if (isResultsScreenVisible() && currentInspection && currentInspection.originalBlob) {
+            // re-inspect with fallback preset before deleting active preset so failures roll back cleanly
+            closePresetModal();
+            const ok = await reInspectCurrentDocument(fallbackId);
+            if (ok) {
+                window.presetStore.deleteCustomPreset(targetId);
+                if (dirtyActivePresetId === targetId) dirtyActivePresetId = null;
+            }
+            return;
+        }
+        window.presetStore.deleteCustomPreset(targetId);
+        if (dirtyActivePresetId === targetId) dirtyActivePresetId = null;
         window.presetStore.setActivePresetId(fallbackId);
         updatePresetLabel();
         renderStagingPresetPicker();
-        if (currentInspection && currentInspection.originalBlob) {
-            closePresetModal();
-            await reInspectCurrentDocument(fallbackId);
-            return;
-        }
         openPresetModal(fallbackId);
         return;
     }
 
+    window.presetStore.deleteCustomPreset(targetId);
+    if (dirtyActivePresetId === targetId) dirtyActivePresetId = null;
     openPresetModal();
 }
 
@@ -865,14 +1066,19 @@ async function handleApplySelectedPreset() {
         closePresetModal();
         return;
     }
+    const prevDirty = dirtyActivePresetId;
     dirtyActivePresetId = null;
-    await selectPreset(targetId);
+    const applied = await selectPreset(targetId);
+    if (!applied) {
+        dirtyActivePresetId = prevDirty;
+    }
 }
 
 function closePresetModal() {
     const modal = document.getElementById("presetModal");
     presetModalMode = "view";
     editingSourcePreset = null;
+    clearPresetEditError();
     if (modal && modal.open) modal.close();
 }
 
@@ -898,16 +1104,18 @@ function setupDialogLightDismissFallback() {
 }
 
 async function selectPreset(presetId) {
+    closePresetModal();
+
+    if (isResultsScreenVisible() && currentInspection && currentInspection.originalBlob) {
+        return await reInspectCurrentDocument(presetId);
+    }
+
     if (window.presetStore) {
         window.presetStore.setActivePresetId(presetId);
     }
     updatePresetLabel();
     renderStagingPresetPicker();
-    closePresetModal();
-
-    if (currentInspection && currentInspection.originalBlob) {
-        await reInspectCurrentDocument(presetId);
-    }
+    return true;
 }
 
 function updateHeadingCardsVisibility() {
@@ -922,10 +1130,16 @@ function updateHeadingCardsVisibility() {
 }
 window.updateHeadingCardsVisibility = updateHeadingCardsVisibility;
 
+function isAutoFixableMarginIssue(issue) {
+    if (!issue || issue.category !== "PAGE_MARGIN") return false;
+    const code = String(issue.code || "");
+    return code !== "PAGE_ORIENTATION_INVALID" && !code.startsWith("PAGE_NUMBER_");
+}
+
 function updateExportMarginBadge() {
     const isEn = window.i18n && window.i18n.getLanguage() === "en";
     const marginIssues = (currentInspection && currentInspection.report && currentInspection.report.issues)
-        ? currentInspection.report.issues.filter((i) => i.category === "PAGE_MARGIN")
+        ? currentInspection.report.issues.filter(isAutoFixableMarginIssue)
         : [];
     const badge = document.getElementById("expMarginStatusBadge");
     if (badge) {
@@ -958,10 +1172,10 @@ function updateExportDryRunSummary() {
 
     const isEn = window.i18n && window.i18n.getLanguage() === "en";
     const issues = (currentInspection && currentInspection.report && currentInspection.report.issues) || [];
-    const marginCount = issues.filter((i) => i.category === "PAGE_MARGIN" && i.code !== "PAGE_ORIENTATION_INVALID").length;
+    const marginCount = issues.filter(isAutoFixableMarginIssue).length;
     const tier2Count = issues.filter((i) => i.requires_confirmation).length;
     const commentEst = applyMargins
-        ? issues.filter((i) => !(i.category === "PAGE_MARGIN" && i.code !== "PAGE_ORIENTATION_INVALID")).length
+        ? issues.filter((i) => !isAutoFixableMarginIssue(i)).length
         : issues.length;
 
     const lines = [];
@@ -1158,11 +1372,11 @@ async function handleConfirmExport() {
             ? result.filename
             : `${stripExt(currentInspection.fileName)}_xuat_file.docx`;
 
-        hideLoading();
         triggerFileDownload(blob, outFilename);
     } catch (err) {
-        hideLoading();
         console.error("Combined export error:", err);
         alert((isEn ? "Export error: " : "Lỗi khi xuất file: ") + (err.message || err));
+    } finally {
+        hideLoading();
     }
 }

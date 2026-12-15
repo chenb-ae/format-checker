@@ -11,6 +11,7 @@ let currentInspection = {
 };
 
 let activeCategoryFilter = "ALL";
+let activeSeverityFilter = "ALL";
 let serverPresets = [];
 let citationVerificationCache = null;
 let activeHeadingNumbering = {
@@ -155,8 +156,8 @@ function setupEventListeners() {
     };
 
     bindClick("btnOpenNavDrawer", openNavDrawer);
-    bindClick("btnCloseNavDrawer", closeNavDrawer);
-    bindClick("navDrawerBackdrop", closeNavDrawer);
+    bindClick("btnCloseNavDrawer", () => closeNavDrawer({ restoreFocus: true }));
+    bindClick("navDrawerBackdrop", () => closeNavDrawer({ restoreFocus: true }));
     bindClick("drawerBtnHome", () => { closeNavDrawer(); showScreen("welcome"); });
     bindClick("drawerBtnHistory", () => { closeNavDrawer(); showScreen("history"); });
     bindClick("drawerBtnClearHistory", () => handleClearAllHistory());
@@ -165,6 +166,15 @@ function setupEventListeners() {
     bindClick("btnHistoryBackToHome", () => showScreen("welcome"));
     bindClick("btnHistoryClearAll", handleClearAllHistory);
     bindClick("brandLogoHome", () => showScreen("welcome"));
+    const brandLogoHome = document.getElementById("brandLogoHome");
+    if (brandLogoHome) {
+        brandLogoHome.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                showScreen("welcome");
+            }
+        });
+    }
 
     const btnOpenSettings = document.getElementById("btnOpenSettings");
     if (btnOpenSettings) {
@@ -177,13 +187,26 @@ function setupEventListeners() {
     if (btnCloseSettingsDropdown) {
         btnCloseSettingsDropdown.addEventListener("click", (e) => {
             e.stopPropagation();
-            closeSettingsDropdown();
+            closeSettingsDropdown({ restoreFocus: true });
         });
     }
     document.addEventListener("click", (e) => {
         const container = document.getElementById("settingsContainer");
         if (container && !container.contains(e.target)) {
             closeSettingsDropdown();
+        }
+    });
+    document.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape") return;
+        if (document.querySelector("dialog[open]")) return;
+        const drawer = document.getElementById("navDrawer");
+        if (drawer && !drawer.classList.contains("hidden")) {
+            closeNavDrawer({ restoreFocus: true });
+            return;
+        }
+        const settingsDd = document.getElementById("settingsDropdown");
+        if (settingsDd && !settingsDd.classList.contains("hidden")) {
+            closeSettingsDropdown({ restoreFocus: true });
         }
     });
     document.querySelectorAll(".theme-choice-btn").forEach((btn) => {
@@ -213,6 +236,9 @@ function setupEventListeners() {
         const resultsScreen = document.getElementById("resultsScreen");
         const isResultsVisible = resultsScreen && !resultsScreen.classList.contains("hidden");
         if (isResultsVisible && currentInspection && currentInspection.report) {
+            if (citationVerificationCache && currentInspection.checkCitation !== false && typeof mergeCitationVerificationIssues === "function") {
+                mergeCitationVerificationIssues(currentInspection.report, citationVerificationCache);
+            }
             displayInspectionResults(currentInspection);
         }
         const historyScreen = document.getElementById("historyScreen");
@@ -279,14 +305,16 @@ function setupEventListeners() {
         });
     }
 
-    bindClick("btnCancelStaging", resetStaging);
-    bindClick("btnChangeStagedFile", () => {
+    const triggerFilePicker = () => {
         const fi = document.getElementById("fileInput");
         if (fi) {
             fi.value = "";
             fi.click();
         }
-    });
+    };
+    bindClick("btnCancelStaging", resetStaging);
+    bindClick("btnChangeStagedFile", triggerFilePicker);
+    bindClick("btnChangeResultFile", triggerFilePicker);
     bindClick("btnStagingCreateCustom", () => openPresetEditor("create"));
     bindClick("btnStagingPresetCard", () => openPresetModal());
     bindClick("btnWelcomePresetCard", () => openPresetModal());
@@ -301,6 +329,22 @@ function setupEventListeners() {
     bindClick("btnCancelPresetEdit", handleCancelPresetEdit);
     bindClick("btnSavePresetChanges", () => saveEditedPreset(false));
     bindClick("btnSavePresetAsNew", () => saveEditedPreset(true));
+
+    const presetModal = document.getElementById("presetModal");
+    if (presetModal) {
+        presetModal.addEventListener("cancel", (e) => {
+            if (typeof presetModalMode !== "undefined" && presetModalMode !== "view") {
+                e.preventDefault();
+                handleCancelPresetEdit();
+            }
+        });
+        presetModal.addEventListener("close", () => {
+            if (typeof presetModalMode !== "undefined") presetModalMode = "view";
+            if (typeof editingSourcePreset !== "undefined") editingSourcePreset = null;
+            if (typeof clearPresetEditError === "function") clearPresetEditError();
+            if (typeof syncPresetModalChrome === "function") syncPresetModalChrome();
+        });
+    }
 
     const presetModalSelect = document.getElementById("presetModalSelect");
     if (presetModalSelect) {
@@ -332,6 +376,16 @@ function setupEventListeners() {
             document.querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active-filter"));
             e.currentTarget.classList.add("active-filter");
             activeCategoryFilter = e.currentTarget.dataset.category;
+            renderIssuesList(currentInspection.report ? currentInspection.report.issues : []);
+        });
+    });
+
+    document.querySelectorAll(".severity-filter-btn").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+            activeSeverityFilter = e.currentTarget.dataset.severity || "ALL";
+            document.querySelectorAll(".severity-filter-btn").forEach((b) => {
+                b.classList.toggle("active", b.dataset.severity === activeSeverityFilter);
+            });
             renderIssuesList(currentInspection.report ? currentInspection.report.issues : []);
         });
     });
@@ -441,6 +495,7 @@ function setupMobileTabs() {
     });
 
     window.switchToPreviewTab = () => switchMobileTab("preview");
+    window.syncMobileTabView = () => switchMobileTab(tabBtnIssues.classList.contains("active-tab") ? "issues" : "preview");
 }
 
 // validate and stage uploaded DOCX file
@@ -536,6 +591,7 @@ function renderStagingPresetPicker() {
 }
 
 async function executeInspection(file, presetId, checkFormat = true, checkCitation = true) {
+    if (typeof historyOpenEpoch !== "undefined") historyOpenEpoch += 1;
     const resolved = resolvePresetRequestParams(presetId);
     presetId = resolved.presetId;
     const presetName = resolvePresetDisplayName(presetId);
@@ -557,6 +613,7 @@ async function executeInspection(file, presetId, checkFormat = true, checkCitati
             checkCitation
         );
 
+        if (typeof cancelPendingCitationVerification === "function") cancelPendingCitationVerification();
         citationVerificationCache = null;
         currentInspection = {
             id: null,
@@ -567,40 +624,51 @@ async function executeInspection(file, presetId, checkFormat = true, checkCitati
             presetId,
             presetName,
             checkFormat,
-            checkCitation
+            checkCitation,
+            citationVerification: null
         };
 
         if (window.inspectionDB) {
-            const recordId = await window.inspectionDB.saveInspection({
-                fileName: file.name,
-                fileSize: file.size,
-                presetId,
-                presetName,
-                passed: report.passed,
-                totalErrors: report.total_errors,
-                totalWarnings: report.total_warnings,
-                originalBlob: file,
-                report,
-                checkFormat,
-                checkCitation
-            });
-            currentInspection.id = recordId;
-            await updateHistoryCountBadge();
+            try {
+                const recordId = await window.inspectionDB.saveInspection({
+                    fileName: file.name,
+                    fileSize: file.size,
+                    presetId,
+                    presetName,
+                    passed: report.passed,
+                    totalErrors: report.total_errors,
+                    totalWarnings: report.total_warnings,
+                    originalBlob: file,
+                    report,
+                    checkFormat,
+                    checkCitation,
+                    citationVerification: null
+                });
+                currentInspection.id = recordId;
+                await updateHistoryCountBadge();
+            } catch (dbErr) {
+                console.warn("Could not save inspection to IndexedDB:", dbErr);
+            }
         }
 
-        hideLoading();
         resetStaging();
-        displayInspectionResults(currentInspection);
+        displayInspectionResults(currentInspection, { resetView: true });
+
+        // auto-verify bibliography sources in background when user enabled citation check
+        if (checkCitation && report && report.structure && report.structure.bibliography_heading_found && typeof runCitationVerification === "function") {
+            runCitationVerification({ auto: true });
+        }
     } catch (err) {
-        hideLoading();
         console.error("Inspection error:", err);
         const prefix = window.i18n ? window.i18n.t("alertInspectError") : "Lỗi khi kiểm tra tài liệu: ";
         alert(prefix + (err.message || err));
+    } finally {
+        hideLoading();
     }
 }
 
 async function reInspectCurrentDocument(newPresetId) {
-    if (!currentInspection.originalBlob) return;
+    if (!currentInspection.originalBlob) return false;
 
     const resolved = resolvePresetRequestParams(newPresetId);
     newPresetId = resolved.presetId;
@@ -625,43 +693,109 @@ async function reInspectCurrentDocument(newPresetId) {
             checkCitation
         );
 
-        citationVerificationCache = null;
+        // commit active preset only after backend re-inspection succeeds
+        if (window.presetStore) {
+            window.presetStore.setActivePresetId(newPresetId);
+        }
+        updatePresetLabel();
+        renderStagingPresetPicker();
+
+        // reuse cached source verification when switching preset on the same open file
+        const preservedVerify = checkCitation ? (citationVerificationCache || currentInspection.citationVerification || null) : null;
+        if (!preservedVerify && typeof cancelPendingCitationVerification === "function") {
+            cancelPendingCitationVerification();
+        }
+        citationVerificationCache = preservedVerify;
         currentInspection.presetId = newPresetId;
         currentInspection.presetName = presetName;
         currentInspection.report = report;
         currentInspection.checkFormat = checkFormat;
         currentInspection.checkCitation = checkCitation;
+        currentInspection.citationVerification = preservedVerify;
 
-        if (window.inspectionDB) {
-            const recordId = await window.inspectionDB.saveInspection({
-                fileName: currentInspection.fileName,
-                fileSize: currentInspection.fileSize,
-                presetId: newPresetId,
-                presetName,
-                passed: report.passed,
-                totalErrors: report.total_errors,
-                totalWarnings: report.total_warnings,
-                originalBlob: currentInspection.originalBlob,
-                report,
-                checkFormat,
-                checkCitation
-            });
-            currentInspection.id = recordId;
-            await updateHistoryCountBadge();
+        const hasBibHeading = Boolean(report && report.structure && report.structure.bibliography_heading_found);
+        if (checkCitation && preservedVerify && hasBibHeading && typeof mergeCitationVerificationIssues === "function") {
+            mergeCitationVerificationIssues(report, preservedVerify);
         }
 
-        hideLoading();
+        if (window.inspectionDB) {
+            try {
+                const recordId = await window.inspectionDB.saveInspection({
+                    fileName: currentInspection.fileName,
+                    fileSize: currentInspection.fileSize,
+                    presetId: newPresetId,
+                    presetName,
+                    passed: report.passed,
+                    totalErrors: report.total_errors,
+                    totalWarnings: report.total_warnings,
+                    originalBlob: currentInspection.originalBlob,
+                    report,
+                    checkFormat,
+                    checkCitation,
+                    citationVerification: preservedVerify
+                });
+                currentInspection.id = recordId;
+                await updateHistoryCountBadge();
+            } catch (dbErr) {
+                console.warn("Could not save re-inspection to IndexedDB:", dbErr);
+            }
+        }
+
         displayInspectionResults(currentInspection);
+
+        if (checkCitation && !preservedVerify && hasBibHeading && typeof runCitationVerification === "function") {
+            runCitationVerification({ auto: true });
+        }
+        return true;
     } catch (err) {
-        hideLoading();
         console.error("Re-inspection error:", err);
         const prefix = window.i18n ? window.i18n.t("alertInspectError") : "Lỗi khi kiểm tra tài liệu: ";
         alert(prefix + (err.message || err));
+        return false;
+    } finally {
+        hideLoading();
     }
 }
 
-function displayInspectionResults(inspection) {
+function updateSummaryCountStyles(errorsCount, warningsCount, issues = []) {
+    const errEl = document.getElementById("summaryErrorsCount");
+    if (errEl) errEl.textContent = errorsCount;
+    const warnEl = document.getElementById("summaryWarningsCount");
+    if (warnEl) warnEl.textContent = warningsCount;
+
+    const errWrap = document.getElementById("summaryErrorsWrap");
+    if (errWrap) {
+        errWrap.className = errorsCount > 0 ? "text-danger font-semibold" : "text-ok font-semibold";
+    }
+    const warnWrap = document.getElementById("summaryWarningsWrap");
+    if (warnWrap) {
+        warnWrap.className = warningsCount > 0 ? "text-warn font-semibold" : "text-muted font-medium";
+    }
+
+    const hintEl = document.getElementById("previewHeaderHint");
+    if (hintEl) {
+        const hasClickableIssues = Array.isArray(issues) && issues.some((i) => i.category !== "PAGE_MARGIN");
+        hintEl.classList.toggle("hidden", !hasClickableIssues);
+    }
+}
+
+function displayInspectionResults(inspection, { resetView = false } = {}) {
     showScreen("results");
+
+    if (resetView) {
+        activeCategoryFilter = "ALL";
+        activeSeverityFilter = "ALL";
+        activeHeadingNumbering = {
+            mode: "preserve",
+            prefix: "Chương",
+            style: "arabic",
+            separator: "."
+        };
+        const previewWrap = document.getElementById("documentPreviewWrapper");
+        if (previewWrap) previewWrap.scrollTop = 0;
+        const issuesList = document.getElementById("issuesListContainer");
+        if (issuesList) issuesList.scrollTop = 0;
+    }
 
     const report = inspection.report;
     document.getElementById("docFileName").textContent = inspection.fileName;
@@ -678,10 +812,9 @@ function displayInspectionResults(inspection) {
         statusBadge.textContent = window.i18n ? window.i18n.t("failedBadge") : "CÓ LỖI";
     }
 
-    document.getElementById("summaryErrorsCount").textContent = report.total_errors;
-    document.getElementById("summaryWarningsCount").textContent = report.total_warnings;
-
     const issues = report.issues || [];
+    updateSummaryCountStyles(report.total_errors, report.total_warnings, issues);
+
     issues.forEach((iss, idx) => {
         if (!iss.id) {
             iss.id = `iss_${iss.category.toLowerCase()}_${idx + 1}_${iss.location && iss.location.paragraph_index ? iss.location.paragraph_index : 0}`;
@@ -711,6 +844,9 @@ function displayInspectionResults(inspection) {
     document.querySelectorAll(".filter-btn").forEach((btn) => {
         btn.classList.toggle("active-filter", btn.dataset.category === activeCategoryFilter);
     });
+    document.querySelectorAll(".severity-filter-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.severity === activeSeverityFilter);
+    });
 
     renderDocumentPreview(report, checkFormat);
     renderIssuesList(issues);
@@ -718,7 +854,9 @@ function displayInspectionResults(inspection) {
     if (window.innerWidth >= DUAL_PANE_MIN_WIDTH) {
         document.getElementById("previewColumn").classList.remove("hidden");
         document.getElementById("issuesColumn").classList.remove("hidden");
-    } else if (window.switchToPreviewTab) {
+    } else if (resetView && window.switchToPreviewTab) {
         window.switchToPreviewTab();
+    } else if (window.syncMobileTabView) {
+        window.syncMobileTabView();
     }
 }

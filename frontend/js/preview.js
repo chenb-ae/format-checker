@@ -3,6 +3,99 @@
 const DOCX_W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const DOCX_MARKER_RE = /⟪FC_(P|T)_(\d+)⟫/g;
 let previewRenderEpoch = 0;
+let citationVerifyAbortController = null;
+let citationVerifyEpoch = 0;
+let citationVerifyInFlight = false;
+
+const VERIFY_REMARK_I18N = {
+    doi_verified: "verifyRemarkDoiVerified",
+    doi_content_mismatch: "verifyRemarkDoiMismatch",
+    title_verified: "verifyRemarkTitleVerified",
+    author_mismatch: "verifyRemarkAuthorMismatch",
+    year_mismatch: "verifyRemarkYearMismatch",
+    near_match: "verifyRemarkNearMatch",
+    not_found: "verifyRemarkNotFound",
+    local_doc: "verifyRemarkLocalDoc",
+    lookup_error: "verifyRemarkLookupError",
+    lookup_timeout: "verifyRemarkLookupTimeout"
+};
+
+function cancelPendingCitationVerification() {
+    citationVerifyEpoch += 1;
+    citationVerifyInFlight = false;
+    if (citationVerifyAbortController) {
+        citationVerifyAbortController.abort();
+        citationVerifyAbortController = null;
+    }
+}
+
+function formatVerifyRemark(item, isEn) {
+    if (!item) return "";
+    const key = item.remark_code && VERIFY_REMARK_I18N[item.remark_code];
+    if (key && window.i18n) {
+        const base = window.i18n.t(key);
+        if (item.remark_code === "year_mismatch" && item.matched_year) {
+            return isEn ? `${base} (DB: ${item.matched_year})` : `${base} (CSDL: ${item.matched_year})`;
+        }
+        return base;
+    }
+    if (item.remarks && item.remarks.length > 0) {
+        return item.remarks[0];
+    }
+    return "";
+}
+
+// merge NOT_FOUND and SUSPICIOUS verification items into report.issues idempotently
+function mergeCitationVerificationIssues(report, verifyReport) {
+    if (!report || !Array.isArray(report.issues)) return false;
+    const baseIssues = report.issues.filter(
+        (i) => !i._fromCitationVerify && i.code !== "CITATION_SOURCE_NOT_FOUND" && i.code !== "CITATION_SOURCE_SUSPICIOUS"
+    );
+    const isEn = window.i18n && window.i18n.getLanguage() === "en";
+    const added = [];
+
+    if (verifyReport && Array.isArray(verifyReport.items)) {
+        verifyReport.items.forEach((item) => {
+            if (item.status !== "NOT_FOUND" && item.status !== "SUSPICIOUS") return;
+            const isNotFound = item.status === "NOT_FOUND";
+            const remark = formatVerifyRemark(item, isEn);
+            const rawSnippet = (item.raw_text || "").trim().slice(0, 140);
+            added.push({
+                id: `iss_cit_verify_${item.index}_${item.status.toLowerCase()}`,
+                category: "CITATION",
+                severity: "WARNING",
+                code: isNotFound ? "CITATION_SOURCE_NOT_FOUND" : "CITATION_SOURCE_SUSPICIOUS",
+                message: isNotFound
+                    ? (isEn
+                        ? `Reference #${item.index} could not be found in Crossref or OpenAlex.`
+                        : `Tài liệu tham khảo #${item.index} không tìm thấy trên Crossref và OpenAlex.`)
+                    : (isEn
+                        ? `Reference #${item.index} has suspicious metadata mismatch: ${remark}`
+                        : `Tài liệu tham khảo #${item.index} có dấu hiệu sai lệch thông tin: ${remark}`),
+                expected: isEn ? "Verified scholarly source (title, authors, year/DOI)" : "Nguồn học thuật xác thực (tiêu đề, tác giả, năm/DOI)",
+                actual: isNotFound
+                    ? (isEn ? "Not found" : "Không tìm thấy")
+                    : (isEn ? "Suspicious mismatch" : "Nghi vấn sai lệch"),
+                location: { snippet: rawSnippet },
+                suggestion: isNotFound
+                    ? (isEn
+                        ? "Verify the title, author names, and DOI of this reference."
+                        : "Kiểm tra lại tên bài báo, tác giả và mã DOI của tài liệu tham khảo này.")
+                    : (isEn
+                        ? `Cross-check against matched record${item.matched_title ? ` (${item.matched_title}${item.matched_year ? `, ${item.matched_year}` : ""})` : ""}.`
+                        : `Đối chiếu lại với bản ghi khớp${item.matched_title ? ` (${item.matched_title}${item.matched_year ? `, ${item.matched_year}` : ""})` : ""}.`),
+                fixable: false,
+                _fromCitationVerify: true
+            });
+        });
+    }
+
+    report.issues = baseIssues.concat(added);
+    report.total_errors = report.issues.filter((i) => i.severity === "ERROR").length;
+    report.total_warnings = report.issues.filter((i) => i.severity === "WARNING").length;
+    report.passed = report.total_errors === 0;
+    return added.length > 0;
+}
 
 function revokePreviewBlobUrls(container) {
     if (!container) return;
@@ -17,7 +110,7 @@ function buildIssueBadgesHtml(issues, isEn) {
     return issues.map((iss) => {
         const isErr = iss.severity === "ERROR";
         const badgeCls = isErr ? "badge-soft-error" : "badge-soft-warning";
-        const codeLabel = isEn ? iss.code : (ISSUE_CODE_LABELS.vi[iss.code] || iss.code);
+        const codeLabel = getIssueCodeLabel(iss.code, isEn);
         return `<span class="doc-issue-pill ${badgeCls}"><span class="doc-issue-dot ${isErr ? "bg-rose-500" : "bg-amber-500"}"></span>${escapeHtml(codeLabel)}</span>`;
     }).join("");
 }
@@ -465,11 +558,21 @@ async function renderDocumentPreview(report, checkFormat = true) {
                         label = isEn ? "Paper size" : "Khổ giấy";
                     } else if (m.code === "PAGE_ORIENTATION_INVALID") {
                         label = isEn ? "Orientation" : "Hướng giấy";
+                    } else if (m.code === "PAGE_NUMBER_ON_COVER") {
+                        label = isEn ? "Cover page number" : "Số trang ở bìa";
+                    } else if (m.code === "PAGE_NUMBER_MISSING") {
+                        label = isEn ? "Page numbering" : "Đánh số trang";
+                    } else if (m.code === "PAGE_NUMBER_FORMAT_INVALID") {
+                        label = isEn ? "Page number format" : "Định dạng số trang";
                     } else {
                         const rawSide = m.code.replace("MARGIN_", "").replace("_INVALID", "");
                         label = sideMap[rawSide] || rawSide;
                     }
-                    const reqPrefix = (m.code === "PAGE_SIZE_INVALID" || m.code === "PAGE_ORIENTATION_INVALID")
+                    const reqPrefix = (
+                        m.code === "PAGE_SIZE_INVALID"
+                        || m.code === "PAGE_ORIENTATION_INVALID"
+                        || m.code.startsWith("PAGE_NUMBER_")
+                    )
                         ? (isEn ? "Standard:" : "Chuẩn:")
                         : (isEn ? "Req:" : "Chuẩn:");
                     return `<li><span class="font-medium text-heading">${escapeHtml(label)}:</span> <span class="margin-actual-val font-semibold text-danger">${escapeHtml(m.actual)}</span> <span class="text-muted">(${reqPrefix} ${escapeHtml(m.expected)})</span></li>`;
@@ -534,12 +637,18 @@ async function renderDocumentPreview(report, checkFormat = true) {
         : (isEn ? "Rendering document preview..." : "Đang dựng bản xem trước văn bản...");
     previewContainer.innerHTML = `<div class="card rounded-lg text-center py-16 text-xs text-muted">${escapeHtml(loadingText)}</div>`;
 
+    let staging = null;
     try {
         const markedBlob = await buildMarkedDocxBlob(sourceBlob);
         if (epoch !== previewRenderEpoch) return;
 
-        previewContainer.innerHTML = "";
-        await window.docx.renderAsync(markedBlob, previewContainer, null, {
+        // render into a hidden in-DOM staging container so VML getBBox() works without flashing raw markers
+        const stagingHost = previewContainer.parentElement || document.body;
+        staging = document.createElement("div");
+        staging.className = "docx-preview-host docx-preview-staging";
+        stagingHost.appendChild(staging);
+
+        await window.docx.renderAsync(markedBlob, staging, null, {
             className: "docx",
             inWrapper: true,
             ignoreWidth: true,
@@ -553,13 +662,23 @@ async function renderDocumentPreview(report, checkFormat = true) {
             useBase64URL: false
         });
         if (epoch !== previewRenderEpoch) {
-            revokePreviewBlobUrls(previewContainer);
+            revokePreviewBlobUrls(staging);
+            staging.remove();
             return;
         }
 
-        mapMarkersAndApplyIssues(previewContainer, paraIssueMap, tableIssueMap, isEn);
+        // strip hidden markers before mounting into the visible preview container
+        mapMarkersAndApplyIssues(staging, paraIssueMap, tableIssueMap, isEn);
+        previewContainer.replaceChildren(...staging.childNodes);
+        staging.remove();
+        staging = null;
         ensureSectionHeightsCoverPositioned(previewContainer);
     } catch (err) {
+        if (staging) {
+            revokePreviewBlobUrls(staging);
+            staging.remove();
+            staging = null;
+        }
         if (epoch !== previewRenderEpoch) return;
         console.warn("docx-preview failed, falling back to structured preview:", err);
         revokePreviewBlobUrls(previewContainer);
@@ -574,10 +693,36 @@ function renderIssuesList(issues) {
     // margin issues live in the left preview diagnostic bar
     const nonMarginIssues = (issues || []).filter((i) => i.category !== "PAGE_MARGIN");
     const effectiveFilter = activeCategoryFilter === "PAGE_MARGIN" ? "ALL" : activeCategoryFilter;
-    const filtered = effectiveFilter === "ALL" ? nonMarginIssues : nonMarginIssues.filter((i) => i.category === effectiveFilter);
+    const categoryFiltered = effectiveFilter === "ALL"
+        ? nonMarginIssues
+        : nonMarginIssues.filter((i) => i.category === effectiveFilter);
+
+    const sevFilter = (typeof activeSeverityFilter !== "undefined" && (activeSeverityFilter === "ERROR" || activeSeverityFilter === "WARNING"))
+        ? activeSeverityFilter
+        : "ALL";
+    const allCount = categoryFiltered.length;
+    const errCount = categoryFiltered.filter((i) => i.severity === "ERROR").length;
+    const warnCount = categoryFiltered.filter((i) => i.severity === "WARNING").length;
+
+    const sevCountAllEl = document.getElementById("sevCountAll");
+    const sevCountErrEl = document.getElementById("sevCountError");
+    const sevCountWarnEl = document.getElementById("sevCountWarning");
+    if (sevCountAllEl) sevCountAllEl.textContent = String(allCount);
+    if (sevCountErrEl) sevCountErrEl.textContent = String(errCount);
+    if (sevCountWarnEl) sevCountWarnEl.textContent = String(warnCount);
+    document.querySelectorAll(".severity-filter-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.severity === sevFilter);
+    });
+
+    const filtered = sevFilter === "ALL"
+        ? categoryFiltered
+        : categoryFiltered.filter((i) => i.severity === sevFilter);
 
     const isEn = window.i18n && window.i18n.getLanguage() === "en";
-    const marginCount = (issues || []).filter((i) => i.category === "PAGE_MARGIN").length;
+    const allMarginIssues = (issues || []).filter((i) => i.category === "PAGE_MARGIN");
+    const marginCount = sevFilter === "ALL"
+        ? allMarginIssues.length
+        : allMarginIssues.filter((i) => i.severity === sevFilter).length;
     const countLabel = document.getElementById("filteredCountLabel");
     if (countLabel) {
         const suffix = window.i18n ? window.i18n.t("issuesSuffix") : (isEn ? "issues" : "vấn đề");
@@ -591,10 +736,19 @@ function renderIssuesList(issues) {
         }
     }
 
-    // toggle citation source verification bar when CITATION tab is active
+    // toggle citation source verification bar only when CITATION tab is active and a bibliography exists
     const verifyPanel = document.getElementById("citationVerifyPanel");
     if (verifyPanel) {
-        const showCit = effectiveFilter === "CITATION" && currentInspection && currentInspection.checkCitation !== false;
+        const hasBibHeading = Boolean(
+            currentInspection
+            && currentInspection.report
+            && currentInspection.report.structure
+            && currentInspection.report.structure.bibliography_heading_found
+        );
+        const showCit = effectiveFilter === "CITATION"
+            && currentInspection
+            && currentInspection.checkCitation !== false
+            && hasBibHeading;
         verifyPanel.classList.toggle("hidden", !showCit);
         if (showCit) {
             renderCitationVerifyResults(citationVerificationCache);
@@ -602,9 +756,19 @@ function renderIssuesList(issues) {
     }
 
     if (filtered.length === 0) {
+        let emptyKey = "noIssuesInCategory";
+        let emptyFallback = isEn ? "No issues detected in this category." : "Không phát hiện vấn đề nào trong danh mục này.";
+        if (sevFilter === "ERROR") {
+            emptyKey = "noErrorsInCategory";
+            emptyFallback = isEn ? "No errors in this category." : "Không có lỗi nghiêm trọng nào trong danh mục này.";
+        } else if (sevFilter === "WARNING") {
+            emptyKey = "noWarningsInCategory";
+            emptyFallback = isEn ? "No warnings in this category." : "Không có cảnh báo nào trong danh mục này.";
+        }
+        const emptyText = window.i18n ? window.i18n.t(emptyKey, emptyFallback) : emptyFallback;
         container.innerHTML = `
             <div class="text-center py-16 text-slate-400 dark:text-slate-500 text-xs">
-                <p data-i18n="noIssuesInCategory">${isEn ? "No issues detected in this category." : "Không phát hiện vấn đề nào trong danh mục này."}</p>
+                <p data-i18n="${emptyKey}">${escapeHtml(emptyText)}</p>
             </div>
         `;
         return;
@@ -614,6 +778,8 @@ function renderIssuesList(issues) {
         const card = document.createElement("div");
         const isError = issue.severity === "ERROR";
         card.className = `issue-card ${isError ? "issue-error" : "issue-warning"}`;
+        card.setAttribute("role", "button");
+        card.tabIndex = 0;
 
         const dotColor = isError ? "bg-rose-500" : "bg-amber-500";
         const tagClass = isError ? "badge-soft-error" : "badge-soft-warning";
@@ -675,7 +841,7 @@ function renderIssuesList(issues) {
             }
         `;
 
-        card.addEventListener("click", () => {
+        const activateIssueCard = () => {
             document.querySelectorAll(".issue-card").forEach((c) => c.classList.remove("active-target"));
             card.classList.add("active-target");
 
@@ -691,6 +857,14 @@ function renderIssuesList(issues) {
                         issuesContainer.scrollTop = preservedScrollTop;
                     }
                 });
+            }
+        };
+
+        card.addEventListener("click", activateIssueCard);
+        card.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                activateIssueCard();
             }
         });
 
@@ -728,51 +902,167 @@ function jumpToIssueLocation(issue) {
             });
         }
 
+        const previewRoot = document.getElementById("documentPreviewContent");
+        if (previewRoot) {
+            previewRoot.querySelectorAll(".doc-target-highlight").forEach((el) => {
+                el.classList.remove("doc-target-highlight");
+            });
+        }
+        const marginDiag = document.getElementById("previewMarginDiagnostic");
+        if (marginDiag) {
+            marginDiag.classList.remove("doc-target-highlight");
+        }
+
         targetElem.classList.remove("doc-target-highlight");
         void targetElem.offsetWidth;
         targetElem.classList.add("doc-target-highlight");
+        const onHighlightEnd = (ev) => {
+            if (ev.target !== targetElem) return;
+            targetElem.classList.remove("doc-target-highlight");
+            targetElem.removeEventListener("animationend", onHighlightEnd);
+        };
+        targetElem.addEventListener("animationend", onHighlightEnd);
     }
 }
 
-async function handleVerifyCitations() {
+async function runCitationVerification({ auto = false } = {}) {
     if (!currentInspection || !currentInspection.originalBlob || !window.apiService) return;
-    const btn = document.getElementById("btnVerifyCitations");
-    const resultsBox = document.getElementById("citationVerifyResults");
     const isEn = window.i18n && window.i18n.getLanguage() === "en";
 
+    // reuse in-memory cache on auto-run (e.g. switching presets on the same file)
+    if (auto && citationVerificationCache) {
+        mergeCitationVerificationIssues(currentInspection.report, citationVerificationCache);
+        if (typeof updateSummaryCountStyles === "function") {
+            updateSummaryCountStyles(
+                currentInspection.report.total_errors,
+                currentInspection.report.total_warnings,
+                currentInspection.report.issues || []
+            );
+        }
+        renderIssuesList(currentInspection.report.issues || []);
+        return;
+    }
+
+    cancelPendingCitationVerification();
+    const epoch = citationVerifyEpoch;
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    citationVerifyAbortController = controller;
+    citationVerifyInFlight = true;
+
+    const btn = document.getElementById("btnVerifyCitations");
+    const resultsBox = document.getElementById("citationVerifyResults");
     if (btn) btn.disabled = true;
     if (resultsBox) {
         resultsBox.classList.remove("hidden");
         resultsBox.innerHTML = `<div class="text-[11px] text-slate-500 dark:text-[#A1A1AA] py-2">${window.i18n ? window.i18n.t("verifyCitationsLoading") : (isEn ? "Verifying citation sources..." : "Đang đối chiếu nguồn trích dẫn...")}</div>`;
     }
 
+    const targetId = currentInspection.id;
+    const targetBlob = currentInspection.originalBlob;
+    const targetFileName = currentInspection.fileName || "document.docx";
+
     try {
-        const report = await window.apiService.verifyDocumentCitations(
-            currentInspection.originalBlob,
-            currentInspection.fileName || "document.docx"
+        const verifyReport = await window.apiService.verifyDocumentCitations(
+            targetBlob,
+            targetFileName,
+            controller ? controller.signal : null
         );
-        citationVerificationCache = report;
-        renderCitationVerifyResults(report);
+        if (epoch !== citationVerifyEpoch) return;
+
+        citationVerifyInFlight = false;
+        citationVerifyAbortController = null;
+        citationVerificationCache = verifyReport;
+        currentInspection.citationVerification = verifyReport;
+
+        if (currentInspection.report) {
+            mergeCitationVerificationIssues(currentInspection.report, verifyReport);
+            if (typeof updateSummaryCountStyles === "function") {
+                updateSummaryCountStyles(
+                    currentInspection.report.total_errors,
+                    currentInspection.report.total_warnings,
+                    currentInspection.report.issues || []
+                );
+            }
+        }
+
+        if (window.inspectionDB && targetId && typeof window.inspectionDB.updateCitationVerification === "function") {
+            try {
+                await window.inspectionDB.updateCitationVerification(targetId, verifyReport, currentInspection.report);
+            } catch (dbErr) {
+                console.warn("Failed to cache citation verification in IndexedDB:", dbErr);
+            }
+        }
+
+        if (epoch !== citationVerifyEpoch) return;
+        renderIssuesList((currentInspection.report && currentInspection.report.issues) || []);
+        renderCitationVerifyResults(verifyReport);
     } catch (err) {
+        if ((err && err.name === "AbortError") || epoch !== citationVerifyEpoch) return;
+        citationVerifyInFlight = false;
+        citationVerifyAbortController = null;
         if (resultsBox) {
             const prefix = window.i18n ? window.i18n.t("verifyCitationsError") : (isEn ? "Verification failed: " : "Lỗi xác thực: ");
+            resultsBox.classList.remove("hidden");
             resultsBox.innerHTML = `<div class="text-[11px] text-rose-600 dark:text-[#F87171] py-1">${escapeHtml(prefix + (err.message || err))}</div>`;
         }
+        if (btn) {
+            btn.classList.remove("hidden");
+            btn.textContent = window.i18n ? window.i18n.t("btnRetryCitations") : (isEn ? "Retry Verification" : "Thử lại xác thực");
+        }
     } finally {
-        if (btn) btn.disabled = false;
+        if (epoch === citationVerifyEpoch && btn) {
+            btn.disabled = false;
+        }
     }
+}
+
+async function handleVerifyCitations() {
+    return runCitationVerification({ auto: false });
 }
 
 function renderCitationVerifyResults(report) {
     const resultsBox = document.getElementById("citationVerifyResults");
+    const btn = document.getElementById("btnVerifyCitations");
     if (!resultsBox) return;
+
+    const isEn = window.i18n && window.i18n.getLanguage() === "en";
+
+    if (citationVerifyInFlight) {
+        if (btn) {
+            btn.classList.remove("hidden");
+            btn.disabled = true;
+        }
+        resultsBox.classList.remove("hidden");
+        resultsBox.innerHTML = `<div class="text-[11px] text-slate-500 dark:text-[#A1A1AA] py-2">${window.i18n ? window.i18n.t("verifyCitationsLoading") : (isEn ? "Verifying citation sources..." : "Đang đối chiếu nguồn trích dẫn...")}</div>`;
+        return;
+    }
+
     if (!report) {
+        if (btn) {
+            btn.classList.remove("hidden");
+            btn.disabled = false;
+            btn.textContent = window.i18n ? window.i18n.t("btnVerifyCitations") : (isEn ? "Verify Citation Sources (Crossref / OpenAlex)" : "Xác thực nguồn trích dẫn (Crossref / OpenAlex)");
+        }
         resultsBox.classList.add("hidden");
         resultsBox.innerHTML = "";
         return;
     }
 
-    const isEn = window.i18n && window.i18n.getLanguage() === "en";
+    const errCount = typeof report.error_count === "number"
+        ? report.error_count
+        : (report.items || []).filter((i) => i.status === "ERROR").length;
+
+    // hide trigger button once verification succeeded with no lookup errors; show retry only when errors occurred
+    if (btn) {
+        btn.disabled = false;
+        if (errCount > 0) {
+            btn.classList.remove("hidden");
+            btn.textContent = window.i18n ? window.i18n.t("btnRetryCitations") : (isEn ? "Retry Verification" : "Thử lại xác thực");
+        } else {
+            btn.classList.add("hidden");
+        }
+    }
+
     resultsBox.classList.remove("hidden");
 
     if (!report.items || report.items.length === 0) {
@@ -788,6 +1078,10 @@ function renderCitationVerifyResults(report) {
         ERROR: { cls: "badge-soft-error", label: window.i18n ? window.i18n.t("verifyStatusError") : "Error" }
     };
 
+    const errBadgeHtml = errCount > 0
+        ? `<span class="px-1.5 py-0.5 rounded badge-soft-error">${errCount} !</span>`
+        : "";
+
     const summaryHtml = `
         <div class="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-200 dark:border-[#27272A] text-[11px]">
             <span class="font-semibold text-slate-800 dark:text-[#FAFAFA]">${window.i18n ? window.i18n.t("verifySummaryLabel") : "Verification"} (${report.total_checked})</span>
@@ -796,21 +1090,24 @@ function renderCitationVerifyResults(report) {
                 <span class="px-1.5 py-0.5 rounded badge-soft-warning">${report.suspicious_count} ?</span>
                 <span class="px-1.5 py-0.5 rounded badge-soft-error">${report.not_found_count} ✕</span>
                 <span class="px-1.5 py-0.5 rounded badge-soft-info">${report.local_or_unindexed_count} •</span>
+                ${errBadgeHtml}
             </div>
         </div>
     `;
 
     const itemsHtml = report.items.map((item) => {
         const meta = statusBadgeMap[item.status] || statusBadgeMap.NOT_FOUND;
-        const safeDoiUrl = (typeof item.doi_url === "string" && /^https?:\/\//i.test(item.doi_url)) ? item.doi_url : "";
+        const showMeta = item.status === "VERIFIED" || item.status === "SUSPICIOUS";
+        const safeDoiUrl = (showMeta && typeof item.doi_url === "string" && /^https?:\/\//i.test(item.doi_url)) ? item.doi_url : "";
         const doiLink = safeDoiUrl
             ? `<a href="${escapeHtml(safeDoiUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10px] font-semibold underline text-slate-700 dark:text-[#D4D4D8]">${window.i18n ? window.i18n.t("verifyOpenDoi") : "DOI"}</a>`
             : "";
-        const matchLine = item.matched_title
+        const matchLine = (showMeta && item.matched_title)
             ? `<div class="text-[10.5px] text-slate-600 dark:text-[#A1A1AA] mt-0.5 truncate">${escapeHtml(item.matched_title)}${item.matched_year ? ` (${item.matched_year})` : ""}</div>`
             : "";
-        const remarkLine = item.remarks && item.remarks.length > 0
-            ? `<div class="text-[10px] text-slate-500 dark:text-[#71717A] mt-0.5">${escapeHtml(item.remarks[0])}</div>`
+        const remarkText = formatVerifyRemark(item, isEn);
+        const remarkLine = remarkText
+            ? `<div class="text-[10px] text-slate-500 dark:text-[#71717A] mt-0.5">${escapeHtml(remarkText)}</div>`
             : "";
 
         return `

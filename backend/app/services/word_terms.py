@@ -22,6 +22,18 @@ _QUOTED_TRANSLATABLE = {
     "Italic": "In nghiêng",
 }
 
+_EN_ENUM_TOKENS = {
+    "JUSTIFY": "Justify",
+    "CENTER": "Center",
+    "LEFT": "Left",
+    "RIGHT": "Right",
+    "PORTRAIT": "Portrait",
+    "LANDSCAPE": "Landscape",
+    "UPPERCASE": "Uppercase",
+}
+
+_EN_ENUM_RE = re.compile(r"\b(JUSTIFY|CENTER|LEFT|RIGHT|PORTRAIT|LANDSCAPE|UPPERCASE)\b")
+
 # longest-first replacements so multi-word Word commands match before single words
 _TERM_REPLACEMENTS = [
     (re.compile(r"\bList Paragraph\b"), "Đoạn của Danh sách"),
@@ -76,8 +88,9 @@ def localize_word_terms(text: Optional[str], word_term_lang: str = "vi") -> str:
     """translate canonical English Word UI terms in text while protecting user snippets in single quotes"""
     if not text:
         return "" if text is None else text
-    if normalize_word_term_lang(word_term_lang) == "en":
-        return text
+
+    is_en = normalize_word_term_lang(word_term_lang) == "en"
+    quoted_map = _EN_ENUM_TOKENS if is_en else _QUOTED_TRANSLATABLE
 
     # stash single-quoted spans so user snippets like 'Home Automation Systems' stay intact
     placeholders = []
@@ -85,15 +98,18 @@ def localize_word_terms(text: Optional[str], word_term_lang: str = "vi") -> str:
     def _stash(match: re.Match) -> str:
         inner = match.group(1)
         idx = len(placeholders)
-        if inner in _QUOTED_TRANSLATABLE:
-            placeholders.append(f"'{_QUOTED_TRANSLATABLE[inner]}'")
+        if inner in quoted_map:
+            placeholders.append(f"'{quoted_map[inner]}'")
         else:
             placeholders.append(match.group(0))
         return f"\x00QT{idx}\x00"
 
     masked = _SINGLE_QUOTED_RE.sub(_stash, text)
-    for pattern, repl in _TERM_REPLACEMENTS:
-        masked = pattern.sub(repl, masked)
+    if is_en:
+        masked = _EN_ENUM_RE.sub(lambda m: _EN_ENUM_TOKENS.get(m.group(0), m.group(0)), masked)
+    else:
+        for pattern, repl in _TERM_REPLACEMENTS:
+            masked = pattern.sub(repl, masked)
 
     for idx, val in enumerate(placeholders):
         masked = masked.replace(f"\x00QT{idx}\x00", val)

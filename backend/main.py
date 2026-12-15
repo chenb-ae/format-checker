@@ -55,7 +55,7 @@ app.include_router(export_router, prefix="/api/v1")
 app.include_router(citation_router, prefix="/api/v1")
 
 @app.get("/api/v1/health", tags=["Health"])
-def health_check():
+async def health_check():
     return {
         "status": "online",
         "service": "Academic Document Format & Citation Inspector API",
@@ -75,7 +75,7 @@ if FRONTEND_DIR.exists():
     app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
 else:
     @app.get("/", tags=["Health"])
-    def root_fallback():
+    async def root_fallback():
         return {
             "status": "online",
             "service": "Academic Document Format & Citation Inspector API",

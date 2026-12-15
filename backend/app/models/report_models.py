@@ -84,6 +84,7 @@ class VerifiedSourceItem(BaseModel):
     matched_venue: Optional[str] = None
     doi: Optional[str] = None
     doi_url: Optional[str] = None
+    remark_code: Optional[str] = None
     remarks: List[str] = Field(default_factory=list)
 
 MAX_REFERENCES_PER_REQUEST = 150
@@ -94,4 +95,5 @@ class CitationVerificationReport(BaseModel):
     suspicious_count: int = 0
     not_found_count: int = 0
     local_or_unindexed_count: int = 0
+    error_count: int = 0
     items: List[VerifiedSourceItem] = Field(default_factory=list)

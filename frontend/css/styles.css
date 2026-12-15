@@ -368,7 +368,28 @@ html,
     }
 
     .canvas-wrapper {
+        position: relative;
         background-color: var(--surface-wrapper);
+    }
+
+    .docx-preview-staging {
+        position: absolute;
+        inset: 0;
+        visibility: hidden;
+        pointer-events: none;
+        overflow: hidden;
+    }
+
+    .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
     }
 
     .icon-tile {
@@ -416,6 +437,7 @@ html,
 
     .field-xs {
         width: auto;
+        max-width: 100%;
         padding: 0.25rem;
     }
 
@@ -439,6 +461,16 @@ html,
     .form-field-xs select:focus {
         border-color: var(--border-focus);
         outline: none;
+    }
+
+    .field[aria-invalid="true"],
+    .form-field input[aria-invalid="true"],
+    .form-field-xs input[aria-invalid="true"] {
+        border-color: var(--text-danger);
+    }
+
+    #expHnPreview {
+        font-family: 'Times New Roman', Inter, serif;
     }
 
     .recent-doc-btn {
@@ -547,6 +579,7 @@ html,
         border-top: 1px solid var(--border-color);
         background-color: var(--surface-subtle);
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 0.5rem;
         flex-shrink: 0;
@@ -583,6 +616,22 @@ html,
         font-weight: 700;
     }
 
+    .severity-filter-btn {
+        padding: 0.3rem 0.45rem;
+    }
+
+    .severity-filter-btn[data-severity="ERROR"].active {
+        background-color: #fff1f2;
+        border-color: #fecdd3;
+        color: #be123c;
+    }
+
+    .severity-filter-btn[data-severity="WARNING"].active {
+        background-color: #fffbeb;
+        border-color: #fde68a;
+        color: #b45309;
+    }
+
     .btn {
         display: inline-flex;
         align-items: center;
@@ -604,6 +653,12 @@ html,
         background-color: var(--btn-hover-bg);
         border-color: var(--btn-hover-border);
         color: var(--text-heading);
+    }
+
+    .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+        pointer-events: none;
     }
 
     .btn-primary {
@@ -669,10 +724,16 @@ html,
     }
 
     .upload-box:hover,
-    .upload-box.drag-over {
+    .upload-box.drag-over,
+    .upload-box:focus-within {
         border-color: var(--border-focus);
         background-color: var(--surface-active);
         transform: translateY(-1px);
+    }
+
+    .upload-box:focus-within {
+        outline: 2px solid var(--border-focus);
+        outline-offset: 2px;
     }
 
     .scope-choice-card {
@@ -691,7 +752,7 @@ html,
         border-radius: 0.5rem;
         padding: 0.75rem 0.85rem;
         cursor: pointer;
-        transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
 
     .issue-card:hover {
@@ -822,6 +883,18 @@ html.dark .badge-soft-warning {
     border-color: rgba(245, 158, 11, 0.3);
 }
 
+html.dark .severity-filter-btn[data-severity="ERROR"].active {
+    background-color: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.35);
+    color: #F87171;
+}
+
+html.dark .severity-filter-btn[data-severity="WARNING"].active {
+    background-color: rgba(245, 158, 11, 0.16);
+    border-color: rgba(245, 158, 11, 0.35);
+    color: #FBBF24;
+}
+
 html.dark .badge-soft-success {
     background-color: rgba(16, 185, 129, 0.15);
     color: #34D399;
@@ -900,7 +973,17 @@ html.dark .docx-preview-host section.docx {
     max-width: 100% !important;
 }
 
+@media (max-width: 767px) {
+    .desktop-nav-only {
+        display: none;
+    }
+}
+
 @media (max-width: 639px) {
+    #expHeadingNumberingPanel {
+        padding-left: 0.5rem;
+    }
+
     .docx-preview-host section.docx {
         padding: 1.25rem 1rem !important;
     }
@@ -1097,12 +1180,11 @@ html.dark .document-a4-sheet {
     }
     100% {
         box-shadow: 0 0 0 0 rgba(2, 132, 199, 0);
-        background-color: transparent;
     }
 }
 
 .doc-target-highlight {
-    animation: targetPulse 2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: targetPulse 2s cubic-bezier(0.16, 1, 0.3, 1);
     border-radius: 4px;
 }
 
@@ -1151,6 +1233,10 @@ html.dark .document-a4-sheet {
 }
 
 @media (max-width: 1199px) {
+    #previewHeaderHint {
+        display: none;
+    }
+
     #previewColumn,
     #issuesColumn {
         min-height: 500px;

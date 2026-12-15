@@ -6,8 +6,8 @@
     <meta name="color-scheme" content="light dark">
     <title data-i18n="pageTitle">Format Checker — Kiểm tra Định dạng Tài liệu</title>
     <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
-    <link rel="stylesheet" href="/css/tailwind.css?v=25">
-    <link rel="stylesheet" href="/css/styles.css?v=25">
+    <link rel="stylesheet" href="/css/tailwind.css?v=30">
+    <link rel="stylesheet" href="/css/styles.css?v=32">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -18,26 +18,26 @@
     <header class="app-header sticky top-0 z-30">
         <div class="w-full px-3 sm:px-6 min-h-[3.75rem] py-2 flex items-center justify-between gap-3">
             <div class="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-                <button type="button" id="btnOpenNavDrawer" class="nav-btn p-2 shrink-0" aria-label="Mở menu điều hướng" title="Menu"><svg class="icon w-5 h-5" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-menu"/></svg></button>
-                <div class="flex items-center gap-2.5 cursor-pointer min-w-0 select-none" id="brandLogoHome">
+                <button type="button" id="btnOpenNavDrawer" class="nav-btn p-2 shrink-0" aria-label="Mở menu điều hướng" data-i18n-aria-label="ariaOpenNavDrawer" aria-controls="navDrawer" aria-expanded="false" title="Menu"><svg class="icon w-5 h-5" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-menu"/></svg></button>
+                <div class="flex items-center gap-2.5 cursor-pointer min-w-0 select-none" id="brandLogoHome" role="button" tabindex="0">
                     <img src="/assets/logo.svg" alt="Format Checker" class="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0">
                     <h1 class="text-xs sm:text-sm font-bold text-heading leading-tight truncate" data-i18n="appTitle">Kiểm tra Định dạng Tài liệu</h1>
                 </div>
             </div>
 
-            <nav class="flex items-center gap-2" aria-label="Điều hướng chính">
-                <button type="button" id="navBtnHome" class="nav-btn active px-3 py-1.5 text-xs flex items-center gap-1.5" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-home"/></svg><span data-i18n="navHome">Trang chủ</span></button>
-                <button type="button" id="navBtnHistory" class="nav-btn px-3 py-1.5 text-xs flex items-center gap-1.5"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-clock"/></svg><span data-i18n="navHistory">Lịch sử</span><span id="navHistoryBadge" class="hidden nav-badge px-1.5 py-0.5 rounded-full text-[10px] font-bold">0</span></button>
-                <div class="h-4 w-px track-bar mx-1" aria-hidden="true"></div>
+            <nav class="flex items-center gap-2 shrink-0" aria-label="Điều hướng chính" data-i18n-aria-label="ariaMainNav">
+                <button type="button" id="navBtnHome" class="desktop-nav-only nav-btn active px-3 py-1.5 text-xs flex items-center gap-1.5" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-home"/></svg><span data-i18n="navHome">Trang chủ</span></button>
+                <button type="button" id="navBtnHistory" class="desktop-nav-only nav-btn px-3 py-1.5 text-xs flex items-center gap-1.5"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-clock"/></svg><span data-i18n="navHistory">Lịch sử</span><span id="navHistoryBadge" class="hidden nav-badge px-1.5 py-0.5 rounded-full text-[10px] font-bold">0</span></button>
+                <div class="desktop-nav-only h-4 w-px track-bar mx-1" aria-hidden="true"></div>
 
                 <div class="relative" id="settingsContainer">
-                    <button type="button" id="btnOpenSettings" class="btn" title="Cài đặt giao diện & ngôn ngữ" aria-haspopup="true" aria-expanded="false"><svg class="icon w-3.5 h-3.5 text-muted" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-settings"/></svg><span data-i18n="navSettings">Cài đặt</span><svg class="icon w-3 h-3 text-subtle" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-chevron-down"/></svg></button>
+                    <button type="button" id="btnOpenSettings" class="btn" title="Cài đặt giao diện & ngôn ngữ" data-i18n-title="titleOpenSettings" aria-haspopup="true" aria-expanded="false"><svg class="icon w-3.5 h-3.5 text-muted" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-settings"/></svg><span data-i18n="navSettings">Cài đặt</span><svg class="icon w-3 h-3 text-subtle" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-chevron-down"/></svg></button>
 
                     <!-- settings dropdown -->
                     <div id="settingsDropdown" class="hidden card text-body rounded-xl absolute right-0 top-full mt-2 w-72 shadow-2xl z-50 p-3.5 space-y-3.5 text-xs">
                         <div class="flex items-center justify-between pb-2 border-b border-theme">
                             <span class="font-bold text-heading" data-i18n="settingsModalTitle">Cài đặt</span>
-                            <button type="button" id="btnCloseSettingsDropdown" class="close-btn p-0.5 rounded" aria-label="Đóng cài đặt"><svg class="icon w-3.5 h-3.5" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-close"/></svg></button>
+                            <button type="button" id="btnCloseSettingsDropdown" class="close-btn p-0.5 rounded" aria-label="Đóng cài đặt" data-i18n-aria-label="ariaCloseSettings"><svg class="icon w-3.5 h-3.5" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-close"/></svg></button>
                         </div>
 
                         <div>
@@ -77,7 +77,7 @@
         <!-- welcome screen -->
         <section id="welcomeScreen" class="my-auto py-8 sm:py-12 flex flex-col items-center">
             <label for="fileInput" id="dropZone" class="upload-box w-full max-w-xl block select-none">
-                <input type="file" id="fileInput" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="hidden">
+                <input type="file" id="fileInput" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="sr-only">
                 <div class="icon-tile w-12 h-12 mx-auto mb-3 rounded-full flex items-center justify-center"><svg class="icon w-6 h-6" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-upload"/></svg></div>
                 <p class="text-xs sm:text-sm font-semibold text-heading mb-1"><span data-i18n="dropzoneTitle">Nhấp để chọn hoặc kéo thả file</span> <span class="text-link font-bold">.docx</span></p>
                 <p class="text-[11px] sm:text-xs text-subtle" data-i18n="dropzoneHint">Hỗ trợ file Microsoft Word (.docx) dung lượng dưới 20MB</p>
@@ -110,7 +110,7 @@
                         <div id="stagingFileName" class="text-xs sm:text-sm font-bold text-heading truncate">tailieu.docx</div>
                         <div id="stagingFileSize" class="text-[11px] text-subtle">0 KB</div>
                     </div>
-                    <button type="button" id="btnCancelStaging" class="close-btn p-1" title="Hủy chọn file" aria-label="Hủy chọn file"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-close"/></svg></button>
+                    <button type="button" id="btnCancelStaging" class="close-btn p-1" title="Hủy chọn file" aria-label="Hủy chọn file" data-i18n-title="ariaCancelStaging" data-i18n-aria-label="ariaCancelStaging"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-close"/></svg></button>
                 </div>
 
                 <div class="mb-3.5 space-y-2">
@@ -165,15 +165,15 @@
                         <span id="inspectionStatusBadge" class="px-2 py-0.5 rounded text-[10px] font-bold">...</span>
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs text-muted mt-1">
-                        <button type="button" id="btnOpenPresetModal" class="font-semibold text-link hover:underline flex items-center gap-1 cursor-pointer"><span data-i18n="presetLabel">Quy chuẩn</span>: <span id="docPresetName">Trường CNTT &amp; TT</span><svg class="icon w-3 h-3 text-subtle" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-chevron-down"/></svg></button>
+                        <button type="button" id="btnOpenPresetModal" class="font-semibold text-link hover:underline flex items-center gap-1 cursor-pointer"><span><span data-i18n="presetLabel">Quy chuẩn</span>:</span><span id="docPresetName">Trường CNTT &amp; TT</span><svg class="icon w-3 h-3 text-subtle" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-chevron-down"/></svg></button>
                         <span>•</span><span id="docFileSize" class="text-subtle">0 KB</span>
-                        <span>•</span><span class="text-danger font-semibold"><span id="summaryErrorsCount">0</span> <span data-i18n="errorsLabel">lỗi</span></span>
-                        <span>•</span><span class="text-warn font-semibold"><span id="summaryWarningsCount">0</span> <span data-i18n="warningsLabel">cảnh báo</span></span>
+                        <span>•</span><span id="summaryErrorsWrap" class="text-danger font-semibold"><span id="summaryErrorsCount">0</span> <span data-i18n="errorsLabel">lỗi</span></span>
+                        <span>•</span><span id="summaryWarningsWrap" class="text-warn font-semibold"><span id="summaryWarningsCount">0</span> <span data-i18n="warningsLabel">cảnh báo</span></span>
                     </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <button type="button" id="btnOpenExportModal" class="btn btn-primary"><svg class="icon w-3.5 h-3.5" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-download"/></svg><span data-i18n="btnOpenExportModal">Xuất file DOCX...</span></button>
-                    <label for="fileInput" class="btn cursor-pointer" data-i18n="btnChangeFile">Đổi file</label>
+                    <button type="button" id="btnChangeResultFile" class="btn cursor-pointer" data-i18n="btnChangeFile">Đổi file</button>
                 </div>
             </div>
 
@@ -187,7 +187,7 @@
                 <div id="previewColumn" class="card flex flex-col h-full min-h-0 min-w-0 rounded-lg overflow-hidden">
                     <div class="panel-header px-3 sm:px-4 py-2 flex items-center justify-between text-xs font-semibold text-heading shrink-0">
                         <span data-i18n="previewHeaderTitle">Xem trước văn bản (Trang A4)</span>
-                        <span class="text-[11px] text-subtle font-normal hidden sm:inline" data-i18n="previewHeaderHint">Bấm vào bất kỳ lỗi nào bên phải để cuộn tới vị trí trên văn bản</span>
+                        <span id="previewHeaderHint" class="text-[11px] text-subtle font-normal" data-i18n="previewHeaderHint">Bấm vào bất kỳ lỗi nào bên phải để cuộn tới vị trí trên văn bản</span>
                     </div>
                     <div class="canvas-wrapper flex-1 min-h-0 p-3 sm:p-5 overflow-y-auto" id="documentPreviewWrapper">
                         <div id="previewMarginDiagnostic" class="margin-diag-bar max-w-[820px] mx-auto mb-3 px-3 py-1.5 rounded text-[11px] font-mono flex items-center justify-between"></div>
@@ -201,13 +201,18 @@
                             <span class="text-xs font-bold text-heading" data-i18n="issuesHeaderTitle">Chi tiết vấn đề phát hiện</span>
                             <span id="filteredCountLabel" class="text-xs font-semibold text-muted">0 vấn đề</span>
                         </div>
-                        <div class="flex flex-wrap gap-1 mb-2.5">
+                        <div class="flex flex-wrap gap-1 mb-2">
                             <button type="button" data-category="ALL" class="filter-btn active-filter" data-i18n="filterAll">Tất cả</button>
                             <button type="button" data-category="PAGE_MARGIN" class="filter-btn hidden" data-i18n="filterPageMargin">Lề trang</button>
                             <button type="button" data-category="TYPOGRAPHY" class="filter-btn" data-i18n="filterTypography">Phông chữ</button>
                             <button type="button" data-category="HEADING" class="filter-btn" data-i18n="filterHeading">Đề mục</button>
                             <button type="button" data-category="CAPTION" class="filter-btn" data-i18n="filterCaption">Bảng &amp; Hình</button>
                             <button type="button" data-category="CITATION" class="filter-btn" data-i18n="filterCitation">Trích dẫn</button>
+                        </div>
+                        <div id="severityFilterGroup" class="seg-group grid grid-cols-3 gap-1" role="group" aria-label="Lọc theo mức độ" data-i18n-aria-label="ariaSeverityFilter">
+                            <button type="button" data-severity="ALL" class="seg-btn severity-filter-btn active"><span data-i18n="severityAll">Tất cả</span> (<span id="sevCountAll">0</span>)</button>
+                            <button type="button" data-severity="ERROR" class="seg-btn severity-filter-btn"><span data-i18n="severityError">Lỗi</span> (<span id="sevCountError">0</span>)</button>
+                            <button type="button" data-severity="WARNING" class="seg-btn severity-filter-btn"><span data-i18n="severityWarning">Cảnh báo</span> (<span id="sevCountWarning">0</span>)</button>
                         </div>
                     </div>
 
@@ -250,7 +255,7 @@
     </main>
 
     <!-- navigation drawer -->
-    <div id="navDrawer" class="hidden fixed inset-0 z-50 overflow-hidden">
+    <div id="navDrawer" class="hidden fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true" aria-label="Menu điều hướng" data-i18n-aria-label="ariaNavDrawer">
         <div id="navDrawerBackdrop" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-300"></div>
         <div class="drawer-panel fixed inset-y-0 left-0 max-w-xs w-full shadow-2xl flex flex-col z-10 transition-transform duration-300">
             <div class="p-4 border-b border-theme surface-subtle flex items-center justify-between">
@@ -261,7 +266,7 @@
                         <p class="text-[10px] text-muted" data-i18n="drawerAppSubtitle">Kiểm tra Định dạng Tài liệu</p>
                     </div>
                 </div>
-                <button type="button" id="btnCloseNavDrawer" class="nav-btn p-1" aria-label="Đóng menu"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-close"/></svg></button>
+                <button type="button" id="btnCloseNavDrawer" class="nav-btn p-1" aria-label="Đóng menu điều hướng" data-i18n-aria-label="ariaCloseNavDrawer"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-close"/></svg></button>
             </div>
 
             <div class="p-3.5 space-y-2">
@@ -289,7 +294,7 @@
         <div class="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto flex-1">
             <!-- view mode toolbar -->
             <div id="presetViewToolbar" class="space-y-2">
-                <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div class="flex items-center gap-2 flex-1 min-w-0">
                         <select id="presetModalSelect" class="field-sm flex-1 min-w-0 font-semibold" aria-labelledby="presetModalTitle"></select>
                         <span id="presetActiveBadge" class="hidden badge-preset-system" data-i18n="presetActiveBadge">Đang áp dụng</span>
@@ -308,32 +313,45 @@
 
             <!-- workspace: single column in view mode, side-by-side form + live preview in edit mode -->
             <div id="presetModalWorkspace" class="space-y-3">
-                <form id="presetEditForm" class="hidden space-y-3">
+                <form id="presetEditForm" class="hidden space-y-3" novalidate>
                     <div>
                         <label for="cpName" class="block font-semibold text-heading mb-1" data-i18n="cpNameLabel">Tên quy chuẩn:</label>
-                        <input type="text" id="cpName" required placeholder="Ví dụ: Quy chuẩn Luận văn Thầy Nam 2026" data-i18n-placeholder="cpNamePlaceholder" class="field">
+                        <input type="text" id="cpName" required maxlength="80" placeholder="Ví dụ: Quy chuẩn Luận văn Thầy Nam 2026" data-i18n-placeholder="cpNamePlaceholder" class="field">
                     </div>
 
-                    <div class="section-box">
-                        <div class="font-bold text-heading mb-2" data-i18n="cpSectionMargins">1. Căn lề trang (cm)</div>
-                        <div id="cpMarginsGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
-                    </div>
-
-                    <div class="section-box">
-                        <div class="font-bold text-heading mb-2" data-i18n="cpSectionBody">2. Định dạng Chính văn (Normal / Body)</div>
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <div class="form-field"><label for="cpFontName" data-i18n="cpFontLabel">Phông chữ</label><select id="cpFontName"><option value="Times New Roman">Times New Roman</option><option value="Arial">Arial</option></select></div>
-                            <div class="form-field"><label for="cpFontSize" data-i18n="cpFontSizeLabel">Cỡ chữ chính (pt)</label><input type="number" step="0.5" min="8" max="24" id="cpFontSize" value="13.0"></div>
-                            <div class="form-field"><label for="cpLineSpacing" data-i18n="cpLineSpacingLabel">Dãn dòng (lines)</label><input type="number" step="0.1" min="1.0" max="3.0" id="cpLineSpacing" value="1.2"></div>
-                            <div class="form-field"><label for="cpFirstLineIndent" data-i18n="cpFirstLineIndent">Thụt đầu dòng (cm)</label><input type="number" step="0.05" min="0" max="5" id="cpFirstLineIndent" value="1.0"></div>
-                            <div class="form-field sm:col-span-2"><label for="cpBodyAlignment" data-i18n="cpAlignment">Căn lề đoạn văn</label><select id="cpBodyAlignment"><option value="JUSTIFY" data-i18n="cpAlignJustify">Căn đều 2 bên (Justified)</option><option value="LEFT" data-i18n="cpAlignLeft">Căn trái (Left)</option></select></div>
+                    <div class="section-box space-y-2">
+                        <div class="font-bold text-heading" data-i18n="cpSectionMargins">1. Khổ giấy &amp; Căn lề trang (cm)</div>
+                        <div class="form-field">
+                            <label for="cpPaperSize" data-i18n="cpPaperSizeLabel">Khổ giấy chuẩn</label>
+                            <select id="cpPaperSize">
+                                <option value="A4">A4 (21.0 × 29.7 cm)</option>
+                                <option value="LETTER">Letter (21.59 × 27.94 cm)</option>
+                            </select>
                         </div>
+                        <div id="cpMarginsGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+                        <label class="inline-flex items-center gap-1.5 text-heading text-[11px] cursor-pointer pt-1">
+                            <input type="checkbox" id="cpRequirePageNumbering" class="rounded cursor-pointer">
+                            <span data-i18n="cpRequirePageNumbering">Kiểm tra đánh số trang (Header / Footer)</span>
+                        </label>
+                    </div>
+
+                    <div class="section-box space-y-2">
+                        <div class="font-bold text-heading" data-i18n="cpSectionBody">2. Định dạng Chính văn (Normal / Body)</div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div class="form-field"><label for="cpFontName" data-i18n="cpFontLabel">Phông chữ</label><select id="cpFontName"></select></div>
+                            <div class="form-field"><label for="cpFontSize" data-i18n="cpFontSizeLabel">Cỡ chữ chính (pt)</label><input type="number" step="0.5" min="8" max="24" required id="cpFontSize" value="13.0"></div>
+                            <div class="form-field"><label for="cpLineSpacing" data-i18n="cpLineSpacingLabel">Giãn dòng (dòng)</label><input type="number" step="0.1" min="1.0" max="3.0" required id="cpLineSpacing" value="1.2"></div>
+                            <div class="form-field"><label for="cpSpaceBefore" data-i18n="cpSpaceBeforeLabel">Cách trước đoạn (pt)</label><input type="number" step="0.5" min="0" max="36" required id="cpSpaceBefore" value="6"></div>
+                            <div class="form-field"><label for="cpSpaceAfter" data-i18n="cpSpaceAfterLabel">Cách sau đoạn (pt)</label><input type="number" step="0.5" min="0" max="36" required id="cpSpaceAfter" value="0"></div>
+                            <div class="form-field"><label for="cpFirstLineIndent" data-i18n="cpFirstLineIndent">Thụt đầu dòng (cm)</label><input type="number" step="0.05" min="0" max="5" required id="cpFirstLineIndent" value="1.0"></div>
+                        </div>
+                        <div class="form-field"><label for="cpBodyAlignment" data-i18n="cpAlignment">Căn lề đoạn văn</label><select id="cpBodyAlignment"><option value="JUSTIFY" data-i18n="cpAlignJustify">Căn đều 2 bên (Justified)</option><option value="LEFT" data-i18n="cpAlignLeft">Căn trái (Left)</option></select></div>
                     </div>
 
                     <div class="section-box space-y-2.5">
                         <div class="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-theme">
-                            <span class="font-bold text-heading" data-i18n="cpSectionHeadings">3. Định dạng Đề mục / Tiêu đề (Headings)</span>
-                            <div class="flex items-center gap-2">
+                            <span class="font-bold text-heading min-w-0" data-i18n="cpSectionHeadings">3. Định dạng Đề mục / Tiêu đề (Headings)</span>
+                            <div class="flex flex-wrap items-center gap-2 min-w-0">
                                 <label for="cpHeadingLevelsCount" class="text-[11px] font-semibold text-muted whitespace-nowrap" data-i18n="cpLevelsCountLabel">Số cấp quy định:</label>
                                 <select id="cpHeadingLevelsCount" class="field-xs font-semibold">
                                     <option value="1" data-i18n="cpLevelOpt1">1 cấp (Heading 1)</option>
@@ -345,10 +363,91 @@
                             </div>
                         </div>
                         <div id="cpHeadingsContainer" class="space-y-2"></div>
+                        <label class="inline-flex items-center gap-1.5 text-heading text-[11px] cursor-pointer pt-1">
+                            <input type="checkbox" id="cpRequireChapterNewPage" class="rounded cursor-pointer">
+                            <span data-i18n="cpRequireChapterNewPage">Mỗi chương (Heading 1) bắt đầu trang mới</span>
+                        </label>
                     </div>
 
+                    <details id="cpCaptionDetails" class="section-box">
+                        <summary class="font-bold text-heading cursor-pointer select-none" data-i18n="cpSectionCaptions">4. Tiêu đề Bảng, Hình &amp; Chú thích nguồn (Caption)</summary>
+                        <div class="space-y-2 mt-2">
+                            <div class="section-subcard space-y-2">
+                                <div class="font-semibold text-heading text-[11px]" data-i18n="cpCapTableTitle">Tiêu đề Bảng</div>
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    <div class="form-field-xs">
+                                        <label for="cpTableCapPos" data-i18n="cpCapPositionLabel">Vị trí</label>
+                                        <select id="cpTableCapPos">
+                                            <option value="ABOVE" data-i18n="presetSpecPosAbove">Phía trên</option>
+                                            <option value="BELOW" data-i18n="presetSpecPosBelow">Phía dưới</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-field-xs">
+                                        <label for="cpTableCapSize" data-i18n="cpCapSizeLabel">Cỡ chữ (pt)</label>
+                                        <input type="number" step="0.5" min="8" max="20" required id="cpTableCapSize" value="12.0">
+                                    </div>
+                                    <div class="form-field-xs">
+                                        <label for="cpTableCapAlign" data-i18n="cpCapAlignLabel">Căn lề</label>
+                                        <select id="cpTableCapAlign">
+                                            <option value="LEFT" data-i18n="cpAlignLeftShort">Căn trái</option>
+                                            <option value="CENTER" data-i18n="cpAlignCenterShort">Căn giữa</option>
+                                            <option value="RIGHT" data-i18n="cpAlignRightShort">Căn phải</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <label class="inline-flex items-center gap-1.5 text-heading text-[11px] cursor-pointer">
+                                    <input type="checkbox" id="cpTableCapBold" class="rounded cursor-pointer">
+                                    <span data-i18n="cpBold">In đậm</span>
+                                </label>
+                            </div>
+
+                            <div class="section-subcard space-y-2">
+                                <div class="font-semibold text-heading text-[11px]" data-i18n="cpCapFigureTitle">Tiêu đề Hình</div>
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    <div class="form-field-xs">
+                                        <label for="cpFigureCapPos" data-i18n="cpCapPositionLabel">Vị trí</label>
+                                        <select id="cpFigureCapPos">
+                                            <option value="BELOW" data-i18n="presetSpecPosBelow">Phía dưới</option>
+                                            <option value="ABOVE" data-i18n="presetSpecPosAbove">Phía trên</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-field-xs">
+                                        <label for="cpFigureCapSize" data-i18n="cpCapSizeLabel">Cỡ chữ (pt)</label>
+                                        <input type="number" step="0.5" min="8" max="20" required id="cpFigureCapSize" value="12.0">
+                                    </div>
+                                    <div class="form-field-xs">
+                                        <label for="cpFigureCapAlign" data-i18n="cpCapAlignLabel">Căn lề</label>
+                                        <select id="cpFigureCapAlign">
+                                            <option value="CENTER" data-i18n="cpAlignCenterShort">Căn giữa</option>
+                                            <option value="LEFT" data-i18n="cpAlignLeftShort">Căn trái</option>
+                                            <option value="RIGHT" data-i18n="cpAlignRightShort">Căn phải</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <label class="inline-flex items-center gap-1.5 text-heading text-[11px] cursor-pointer">
+                                    <input type="checkbox" id="cpFigureCapBold" class="rounded cursor-pointer">
+                                    <span data-i18n="cpBold">In đậm</span>
+                                </label>
+                            </div>
+
+                            <div class="section-subcard space-y-2">
+                                <div class="font-semibold text-heading text-[11px]" data-i18n="cpCapNoteTitle">Chú thích nguồn (Nguồn: / Source:)</div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
+                                    <div class="form-field-xs">
+                                        <label for="cpNoteSize" data-i18n="cpCapSizeLabel">Cỡ chữ (pt)</label>
+                                        <input type="number" step="0.5" min="8" max="16" required id="cpNoteSize" value="10.0">
+                                    </div>
+                                    <label class="inline-flex items-center gap-1.5 text-heading text-[11px] cursor-pointer">
+                                        <input type="checkbox" id="cpNoteItalic" checked class="rounded cursor-pointer">
+                                        <span data-i18n="cpItalic">In nghiêng</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+
                     <div class="section-box">
-                        <label for="cpCitationStyle" class="block font-bold text-heading mb-2" data-i18n="cpSectionCitation">4. Kiểu trích dẫn tài liệu tham khảo</label>
+                        <label for="cpCitationStyle" class="block font-bold text-heading mb-2" data-i18n="cpSectionCitation">5. Kiểu trích dẫn tài liệu tham khảo</label>
                         <select id="cpCitationStyle" class="field">
                             <option value="IEEE" data-i18n="cpCitIeee">Chuẩn IEEE (Chỉ số thứ tự trong ngoặc vuông: [1], [2], [1-3])</option>
                             <option value="APA" data-i18n="cpCitApa">Chuẩn APA (Tác giả, Năm: (Nguyen, 2021), (Tran &amp; Le, 2022))</option>
@@ -365,6 +464,8 @@
             <button type="button" id="btnCancelPresetModal" class="btn" data-i18n="btnClose">Đóng</button>
             <button type="button" id="btnApplySelectedPreset" class="btn btn-primary" data-i18n="btnApplyPreset">Áp dụng quy chuẩn này</button>
         </div>
+
+        <div id="presetEditError" class="hidden px-3 sm:px-4 py-2 text-[11px] font-semibold text-danger border-t border-theme surface-subtle shrink-0" role="alert"></div>
 
         <div id="presetEditFooter" class="hidden modal-footer justify-between">
             <button type="button" id="btnCancelPresetEdit" class="btn" data-i18n="btnCancel">Hủy</button>
@@ -412,10 +513,10 @@
                                 <label for="expHnPrefix" class="font-semibold text-body text-[11px]" data-i18n="expHnPrefixLabel">Tiền tố Cấp 1 (Heading 1):</label>
                                 <span class="text-[10px] text-subtle" data-i18n="expHnPrefixHint">VD: Chương, Chapter, Phần...</span>
                             </div>
-                            <input type="text" id="expHnPrefix" value="Chương" class="field-sm">
+                            <input type="text" id="expHnPrefix" value="Chương" maxlength="32" class="field-sm">
                             <div id="expHnPillsContainer" class="flex flex-wrap gap-1 mt-1.5"></div>
                         </div>
-                        <div class="grid grid-cols-2 gap-2.5">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div class="form-field">
                                 <label for="expHnStyle" data-i18n="expHnStyleLabel">Kiểu số Cấp 1:</label>
                                 <select id="expHnStyle">
@@ -433,7 +534,7 @@
                                 </select>
                             </div>
                         </div>
-                        <div id="expHnPreview" class="card p-2.5 rounded font-serif text-[11px] space-y-0.5 select-none"></div>
+                        <div id="expHnPreview" class="card p-2.5 rounded text-[11px] space-y-0.5 select-none"></div>
                     </div>
                 </div>
             </div>
@@ -481,18 +582,18 @@
     </div>
 
     <!-- scripts -->
-    <script src="/config.js?v=25"></script>
-    <script src="/js/i18n.js?v=25"></script>
-    <script src="/js/db.js?v=25"></script>
-    <script src="/js/presetStore.js?v=25"></script>
-    <script src="/js/api.js?v=25"></script>
-    <script src="/js/utils.js?v=25"></script>
-    <script src="/js/theme.js?v=25"></script>
-    <script src="/vendor/jszip.min.js?v=25"></script>
-    <script src="/vendor/docx-preview.min.js?v=25"></script>
-    <script src="/js/preview.js?v=25"></script>
-    <script src="/js/modals.js?v=25"></script>
-    <script src="/js/history.js?v=25"></script>
-    <script src="/js/app.js?v=25"></script>
+    <script src="/config.js?v=30"></script>
+    <script src="/js/i18n.js?v=33"></script>
+    <script src="/js/db.js?v=30"></script>
+    <script src="/js/presetStore.js?v=31"></script>
+    <script src="/js/api.js?v=30"></script>
+    <script src="/js/utils.js?v=33"></script>
+    <script src="/js/theme.js?v=30"></script>
+    <script src="/vendor/jszip.min.js?v=30"></script>
+    <script src="/vendor/docx-preview.min.js?v=30"></script>
+    <script src="/js/preview.js?v=33"></script>
+    <script src="/js/modals.js?v=34"></script>
+    <script src="/js/history.js?v=31"></script>
+    <script src="/js/app.js?v=32"></script>
 </body>
 </html>

@@ -90,6 +90,18 @@ const WORD_TERM_QUOTED_TRANSLATABLE = {
     "Italic": "In nghiêng"
 };
 
+const WORD_TERM_EN_ENUM_TOKENS = {
+    "JUSTIFY": "Justify",
+    "CENTER": "Center",
+    "LEFT": "Left",
+    "RIGHT": "Right",
+    "PORTRAIT": "Portrait",
+    "LANDSCAPE": "Landscape",
+    "UPPERCASE": "Uppercase"
+};
+
+const WORD_TERM_EN_ENUM_RE = /\b(JUSTIFY|CENTER|LEFT|RIGHT|PORTRAIT|LANDSCAPE|UPPERCASE)\b/g;
+
 // longest-first replacements mirroring backend word_terms.py
 const WORD_TERM_REPLACEMENTS = [
     [/\bList Paragraph\b/g, "Đoạn của Danh sách"],
@@ -140,6 +152,13 @@ const translations = {
         navHistory: "Lịch sử",
         navSettings: "Cài đặt",
         pageTitle: "Format Checker — Kiểm tra Định dạng Tài liệu",
+        ariaOpenNavDrawer: "Mở menu điều hướng",
+        ariaCloseNavDrawer: "Đóng menu điều hướng",
+        ariaCloseSettings: "Đóng cài đặt",
+        ariaMainNav: "Điều hướng chính",
+        titleOpenSettings: "Cài đặt giao diện & ngôn ngữ",
+        ariaCancelStaging: "Hủy chọn file",
+        ariaNavDrawer: "Menu điều hướng",
 
         // preset unified selector and editor
         presetModalTitle: "Chọn Bộ Quy Chuẩn Định Dạng",
@@ -171,11 +190,15 @@ const translations = {
         presetSpecNoIndent: "Không thụt đầu dòng",
         presetSpecIndent: "Thụt",
         presetSpecCaseNormal: "Chữ thường",
+        presetSpecSpacingShort: "Trước/Sau",
         presetSpecTableCaption: "{caption} bảng",
         presetSpecFigureCaption: "{caption} hình",
+        presetSpecSourceNote: "Nguồn",
         presetSpecPosAbove: "Phía trên",
         presetSpecPosBelow: "Phía dưới",
         presetSpecCitations: "Trích dẫn",
+        presetSpecChapterNewPage: "Ngắt trang đầu chương",
+        presetSpecPageNumCheck: "Kiểm tra số trang",
         presetSampleH1: "Chương 1. Tiêu đề cấp 1",
         presetSampleH2: "1.1. Tiêu đề cấp 2",
         presetSampleH3: "1.1.1. Tiêu đề cấp 3",
@@ -263,7 +286,13 @@ const translations = {
         filterHeading: "Đề mục",
         filterCaption: "Bảng & Hình",
         filterCitation: "Trích dẫn",
+        ariaSeverityFilter: "Lọc theo mức độ",
+        severityAll: "Tất cả",
+        severityError: "Lỗi",
+        severityWarning: "Cảnh báo",
         noIssuesInCategory: "Không phát hiện vấn đề nào trong danh mục này.",
+        noErrorsInCategory: "Không có lỗi nghiêm trọng nào trong danh mục này.",
+        noWarningsInCategory: "Không có cảnh báo nào trong danh mục này.",
 
         // history modal & page
         historyTitle: "Lịch sử kiểm tra tài liệu",
@@ -279,7 +308,10 @@ const translations = {
         // preset editor fields
         cpNameLabel: "Tên quy chuẩn:",
         cpNamePlaceholder: "Ví dụ: Quy chuẩn Luận văn Thầy Nam 2026",
-        cpSectionMargins: "1. Căn lề trang (cm)",
+        cpSectionMargins: "1. Khổ giấy & Căn lề trang (cm)",
+        cpPaperSizeLabel: "Khổ giấy chuẩn",
+        cpRequirePageNumbering: "Kiểm tra đánh số trang (Header / Footer)",
+        cpRequireChapterNewPage: "Mỗi chương ({heading1}) bắt đầu trang mới",
         cpTopMarginLabel: "Lề Trên (cm)",
         cpBottomMarginLabel: "Lề Dưới (cm)",
         cpLeftMarginLabel: "Lề Trái (cm)",
@@ -289,7 +321,9 @@ const translations = {
         cpFontSizeLabel: "Cỡ chữ chính (pt)",
         cpHeadingSizeLabel: "Cỡ chữ (pt)",
         cpHeadingIndentLabel: "Thụt lề (cm)",
-        cpLineSpacingLabel: "{lineSpacing} (lines)",
+        cpLineSpacingLabel: "{lineSpacing} (dòng)",
+        cpSpaceBeforeLabel: "Cách trước đoạn (pt)",
+        cpSpaceAfterLabel: "Cách sau đoạn (pt)",
         cpFirstLineIndent: "{firstLineIndent} (cm)",
         cpAlignment: "Căn lề đoạn văn",
         cpHeadingAlignLabel: "Căn lề",
@@ -297,13 +331,14 @@ const translations = {
         cpAlignLeft: "Căn trái (Left)",
         cpAlignCenterShort: "Căn giữa",
         cpAlignLeftShort: "Căn trái",
+        cpAlignRightShort: "Căn phải",
         cpSectionHeadings: "3. Định dạng Đề mục / Tiêu đề ({heading})",
         cpLevelsCountLabel: "Số cấp quy định:",
-        cpLevelOpt1: "1 cấp (Heading 1)",
-        cpLevelOpt2: "2 cấp (Heading 1 - 2)",
-        cpLevelOpt3: "3 cấp (Heading 1 - 3)",
-        cpLevelOpt4: "4 cấp (Heading 1 - 4)",
-        cpLevelOpt5: "5 cấp (Heading 1 - 5)",
+        cpLevelOpt1: "1 cấp ({heading1})",
+        cpLevelOpt2: "2 cấp ({heading} 1–2)",
+        cpLevelOpt3: "3 cấp ({heading} 1–3)",
+        cpLevelOpt4: "4 cấp ({heading} 1–4)",
+        cpLevelOpt5: "5 cấp ({heading} 1–5)",
         cpH1Title: "Tiêu đề cấp 1 ({heading1} / Chương)",
         cpH2Title: "Tiêu đề cấp 2 ({heading2} / Đề mục 1.1)",
         cpH3Title: "Tiêu đề cấp 3 ({heading3} / Đề mục 1.1.1)",
@@ -317,10 +352,20 @@ const translations = {
         cpBold: "In đậm",
         cpItalic: "In nghiêng",
         cpUppercase: "In hoa",
-        cpSectionCitation: "4. Kiểu trích dẫn tài liệu tham khảo",
+        cpSectionCaptions: "4. Tiêu đề Bảng, Hình & Chú thích nguồn ({caption})",
+        cpCapTableTitle: "Tiêu đề Bảng",
+        cpCapFigureTitle: "Tiêu đề Hình",
+        cpCapNoteTitle: "Chú thích nguồn (Nguồn: / Source:)",
+        cpCapPositionLabel: "Vị trí",
+        cpCapSizeLabel: "Cỡ chữ (pt)",
+        cpCapAlignLabel: "Căn lề",
+        cpSectionCitation: "5. Kiểu trích dẫn tài liệu tham khảo",
         cpCitIeee: "Chuẩn IEEE (Chỉ số thứ tự trong ngoặc vuông: [1], [2], [1-3])",
         cpCitApa: "Chuẩn APA (Tác giả, Năm: (Nguyen, 2021), (Tran & Le, 2022))",
         cpCitFootnote: "{footnote}",
+        cpErrNameRequired: "Vui lòng nhập tên quy chuẩn.",
+        cpErrNumberRequired: "Vui lòng nhập giá trị hợp lệ cho",
+        cpErrNumberRange: "phải nằm trong khoảng",
         btnCancel: "Hủy",
 
         // loading messages
@@ -334,6 +379,7 @@ const translations = {
 
         // citation verification & dry-run
         btnVerifyCitations: "Xác thực nguồn trích dẫn (Crossref / OpenAlex)",
+        btnRetryCitations: "Thử lại xác thực",
         verifyCitationsHint: "Đối chiếu danh mục tài liệu tham khảo với cơ sở dữ liệu học thuật Crossref & OpenAlex.",
         verifyCitationsLoading: "Đang đối chiếu nguồn trích dẫn...",
         verifyStatusVerified: "Xác thực",
@@ -345,6 +391,16 @@ const translations = {
         verifyCitationsError: "Không thể xác thực nguồn trích dẫn: ",
         verifySummaryLabel: "Kết quả xác thực nguồn",
         verifyOpenDoi: "Mở DOI",
+        verifyRemarkDoiVerified: "Xác thực tuyệt đối thông qua mã DOI chuẩn quốc tế.",
+        verifyRemarkDoiMismatch: "Mã DOI tồn tại nhưng tiêu đề và tác giả không khớp với trích dẫn trong bài.",
+        verifyRemarkTitleVerified: "Xác thực thành công tiêu đề và thông tin bài báo trên cơ sở dữ liệu học thuật.",
+        verifyRemarkAuthorMismatch: "Tiêu đề khớp nhưng tác giả không khớp với thông tin trên cơ sở dữ liệu.",
+        verifyRemarkYearMismatch: "Thông tin khớp nhưng năm xuất bản không trùng khớp với cơ sở dữ liệu.",
+        verifyRemarkNearMatch: "Tìm thấy tài liệu có tiêu đề gần giống nhưng chưa trùng khớp hoàn toàn.",
+        verifyRemarkNotFound: "Không tìm thấy ấn phẩm khoa học chính thống nào khớp với nguồn trích dẫn này.",
+        verifyRemarkLocalDoc: "Tài liệu văn bản pháp quy hoặc nguồn nội bộ tiếng Việt, không thuộc danh mục DOI quốc tế.",
+        verifyRemarkLookupError: "Không thể kết nối tới Crossref/OpenAlex hoặc bị giới hạn tần suất (429/timeout). Vui lòng thử lại.",
+        verifyRemarkLookupTimeout: "Hết thời gian chờ đối chiếu lô trích dẫn. Vui lòng thử lại.",
         issueNeedsReviewBadge: "Suy đoán • Cần kiểm tra",
         expDryRunTitle: "Tóm tắt kế hoạch xuất file",
         expDryRunStyles: "Chuẩn hóa bộ {styles} & {multilevelList}",
@@ -359,6 +415,13 @@ const translations = {
         navHistory: "History",
         navSettings: "Settings",
         pageTitle: "Format Checker — Academic Document Inspector",
+        ariaOpenNavDrawer: "Open navigation menu",
+        ariaCloseNavDrawer: "Close navigation menu",
+        ariaCloseSettings: "Close settings",
+        ariaMainNav: "Main navigation",
+        titleOpenSettings: "Interface & language settings",
+        ariaCancelStaging: "Cancel file selection",
+        ariaNavDrawer: "Navigation menu",
 
         // preset unified selector and editor
         presetModalTitle: "Select Formatting Preset",
@@ -390,11 +453,15 @@ const translations = {
         presetSpecNoIndent: "No indent",
         presetSpecIndent: "Indent",
         presetSpecCaseNormal: "Normal case",
+        presetSpecSpacingShort: "Before/After",
         presetSpecTableCaption: "Table {caption}",
         presetSpecFigureCaption: "Figure {caption}",
+        presetSpecSourceNote: "Source",
         presetSpecPosAbove: "Above",
         presetSpecPosBelow: "Below",
         presetSpecCitations: "Citations",
+        presetSpecChapterNewPage: "Chapter new page",
+        presetSpecPageNumCheck: "Page numbering check",
         presetSampleH1: "Chapter 1. Level 1 Heading",
         presetSampleH2: "1.1. Level 2 Heading",
         presetSampleH3: "1.1.1. Level 3 Heading",
@@ -482,7 +549,13 @@ const translations = {
         filterHeading: "Headings",
         filterCaption: "Tables & Figures",
         filterCitation: "Citations",
+        ariaSeverityFilter: "Filter by severity",
+        severityAll: "All",
+        severityError: "Errors",
+        severityWarning: "Warnings",
         noIssuesInCategory: "No issues detected in this category.",
+        noErrorsInCategory: "No errors in this category.",
+        noWarningsInCategory: "No warnings in this category.",
 
         // history modal & page
         historyTitle: "Inspection History",
@@ -498,7 +571,10 @@ const translations = {
         // preset editor fields
         cpNameLabel: "Preset Name:",
         cpNamePlaceholder: "e.g. Master Thesis Guidelines 2026",
-        cpSectionMargins: "1. Page Margins (cm)",
+        cpSectionMargins: "1. Paper Size & Page Margins (cm)",
+        cpPaperSizeLabel: "Paper Size",
+        cpRequirePageNumbering: "Check page numbering (Header / Footer)",
+        cpRequireChapterNewPage: "Each chapter ({heading1}) starts on a new page",
         cpTopMarginLabel: "Top Margin (cm)",
         cpBottomMarginLabel: "Bottom Margin (cm)",
         cpLeftMarginLabel: "Left Margin (cm)",
@@ -509,6 +585,8 @@ const translations = {
         cpHeadingSizeLabel: "Font Size (pt)",
         cpHeadingIndentLabel: "Indent (cm)",
         cpLineSpacingLabel: "{lineSpacing} (lines)",
+        cpSpaceBeforeLabel: "Space Before (pt)",
+        cpSpaceAfterLabel: "Space After (pt)",
         cpFirstLineIndent: "{firstLineIndent} (cm)",
         cpAlignment: "Paragraph Alignment",
         cpHeadingAlignLabel: "Alignment",
@@ -516,13 +594,14 @@ const translations = {
         cpAlignLeft: "Left",
         cpAlignCenterShort: "Center",
         cpAlignLeftShort: "Left",
+        cpAlignRightShort: "Right",
         cpSectionHeadings: "3. Heading Formatting ({heading})",
         cpLevelsCountLabel: "Heading levels:",
-        cpLevelOpt1: "1 level (Heading 1)",
-        cpLevelOpt2: "2 levels (Heading 1 - 2)",
-        cpLevelOpt3: "3 levels (Heading 1 - 3)",
-        cpLevelOpt4: "4 levels (Heading 1 - 4)",
-        cpLevelOpt5: "5 levels (Heading 1 - 5)",
+        cpLevelOpt1: "1 level ({heading1})",
+        cpLevelOpt2: "2 levels ({heading} 1–2)",
+        cpLevelOpt3: "3 levels ({heading} 1–3)",
+        cpLevelOpt4: "4 levels ({heading} 1–4)",
+        cpLevelOpt5: "5 levels ({heading} 1–5)",
         cpH1Title: "Level 1 Heading ({heading1} / Chapter)",
         cpH2Title: "Level 2 Heading ({heading2} / 1.1)",
         cpH3Title: "Level 3 Heading ({heading3} / 1.1.1)",
@@ -536,10 +615,20 @@ const translations = {
         cpBold: "Bold",
         cpItalic: "Italic",
         cpUppercase: "Uppercase",
-        cpSectionCitation: "4. Citation Style",
+        cpSectionCaptions: "4. Table, Figure & Source Note ({caption})",
+        cpCapTableTitle: "Table Caption",
+        cpCapFigureTitle: "Figure Caption",
+        cpCapNoteTitle: "Source Note (Source:)",
+        cpCapPositionLabel: "Position",
+        cpCapSizeLabel: "Font Size (pt)",
+        cpCapAlignLabel: "Alignment",
+        cpSectionCitation: "5. Citation Style",
         cpCitIeee: "IEEE Style (Square-bracket numbers: [1], [2], [1-3])",
         cpCitApa: "APA Style (Author, Year: (Nguyen, 2021), (Tran & Le, 2022))",
         cpCitFootnote: "{footnote}",
+        cpErrNameRequired: "Please enter a preset name.",
+        cpErrNumberRequired: "Please enter a valid number for",
+        cpErrNumberRange: "must be between",
         btnCancel: "Cancel",
 
         // loading messages
@@ -553,6 +642,7 @@ const translations = {
 
         // citation verification & dry-run
         btnVerifyCitations: "Verify Citation Sources (Crossref / OpenAlex)",
+        btnRetryCitations: "Retry Verification",
         verifyCitationsHint: "Cross-check bibliography entries against Crossref & OpenAlex academic databases.",
         verifyCitationsLoading: "Verifying citation sources...",
         verifyStatusVerified: "Verified",
@@ -564,6 +654,16 @@ const translations = {
         verifyCitationsError: "Citation verification failed: ",
         verifySummaryLabel: "Source Verification Summary",
         verifyOpenDoi: "Open DOI",
+        verifyRemarkDoiVerified: "Verified via international DOI registry.",
+        verifyRemarkDoiMismatch: "DOI exists, but its title and authors do not match this citation.",
+        verifyRemarkTitleVerified: "Title and publication metadata verified against academic databases.",
+        verifyRemarkAuthorMismatch: "Title matches, but authors do not match database metadata.",
+        verifyRemarkYearMismatch: "Title matches, but publication year differs from database metadata.",
+        verifyRemarkNearMatch: "Found a similar title, but metadata does not fully match.",
+        verifyRemarkNotFound: "No matching scholarly publication found on Crossref or OpenAlex.",
+        verifyRemarkLocalDoc: "Domestic legal document or local university source not indexed in international DOI registries.",
+        verifyRemarkLookupError: "Could not reach Crossref/OpenAlex or hit rate limit (429/timeout). Please retry.",
+        verifyRemarkLookupTimeout: "Citation verification batch timed out. Please retry.",
         issueNeedsReviewBadge: "Inferred • Needs Review",
         expDryRunTitle: "Export Plan Summary",
         expDryRunStyles: "Normalize {styles} & {multilevelList}",
@@ -577,10 +677,9 @@ class I18nManager {
     constructor() {
         this.currentLang = "vi";
         this.wordTermLang = "vi";
-        this.hasExplicitWordTermLang = false;
     }
 
-    // init language and Word terminology preference from localStorage
+    // init UI language and Word terminology preference independently from localStorage
     init() {
         try {
             const raw = localStorage.getItem("ui_settings");
@@ -591,9 +690,6 @@ class I18nManager {
                 }
                 if (settings.wordTermLang === "en" || settings.wordTermLang === "vi") {
                     this.wordTermLang = settings.wordTermLang;
-                    this.hasExplicitWordTermLang = true;
-                } else {
-                    this.wordTermLang = this.currentLang;
                 }
             }
         } catch (e) {
@@ -622,22 +718,27 @@ class I18nManager {
     // translate canonical English Word UI terms while protecting user snippets in single quotes
     localizeWordTerms(text) {
         if (!text) return "";
-        if (this.wordTermLang === "en") return text;
 
+        const isEnTerms = this.wordTermLang === "en";
+        const quotedMap = isEnTerms ? WORD_TERM_EN_ENUM_TOKENS : WORD_TERM_QUOTED_TRANSLATABLE;
         const placeholders = [];
         let masked = String(text).replace(/(?<!\w)'([^'\n]+)'(?!\w)/g, (fullMatch, inner) => {
             const idx = placeholders.length;
-            if (Object.prototype.hasOwnProperty.call(WORD_TERM_QUOTED_TRANSLATABLE, inner)) {
-                placeholders.push(`'${WORD_TERM_QUOTED_TRANSLATABLE[inner]}'`);
+            if (Object.prototype.hasOwnProperty.call(quotedMap, inner)) {
+                placeholders.push(`'${quotedMap[inner]}'`);
             } else {
                 placeholders.push(fullMatch);
             }
             return `\u0000QT${idx}\u0000`;
         });
 
-        WORD_TERM_REPLACEMENTS.forEach(([regex, repl]) => {
-            masked = masked.replace(regex, repl);
-        });
+        if (isEnTerms) {
+            masked = masked.replace(WORD_TERM_EN_ENUM_RE, (tok) => WORD_TERM_EN_ENUM_TOKENS[tok] || tok);
+        } else {
+            WORD_TERM_REPLACEMENTS.forEach(([regex, repl]) => {
+                masked = masked.replace(regex, repl);
+            });
+        }
 
         placeholders.forEach((val, idx) => {
             masked = masked.replace(`\u0000QT${idx}\u0000`, val);
@@ -664,19 +765,14 @@ class I18nManager {
     setLanguage(lang) {
         if (lang !== "vi" && lang !== "en") return;
         this.currentLang = lang;
-        if (!this.hasExplicitWordTermLang) {
-            this.wordTermLang = lang;
-        }
 
         if (window.presetStore) {
-            const patch = this.hasExplicitWordTermLang ? { lang } : { lang, wordTermLang: this.wordTermLang };
-            window.presetStore.saveUISettings(patch);
+            window.presetStore.saveUISettings({ lang });
         } else {
             try {
                 const raw = localStorage.getItem("ui_settings");
                 const current = raw ? JSON.parse(raw) : {};
                 current.lang = lang;
-                if (!this.hasExplicitWordTermLang) current.wordTermLang = this.wordTermLang;
                 localStorage.setItem("ui_settings", JSON.stringify(current));
             } catch (e) {}
         }
@@ -690,7 +786,6 @@ class I18nManager {
     setWordTermLang(termLang) {
         if (termLang !== "vi" && termLang !== "en") return;
         this.wordTermLang = termLang;
-        this.hasExplicitWordTermLang = true;
 
         if (window.presetStore) {
             window.presetStore.saveUISettings({ wordTermLang: termLang });
@@ -734,6 +829,14 @@ class I18nManager {
             const translated = this.t(key);
             if (translated) {
                 el.title = translated;
+            }
+        });
+
+        document.querySelectorAll("[data-i18n-aria-label]").forEach((el) => {
+            const key = el.getAttribute("data-i18n-aria-label");
+            const translated = this.t(key);
+            if (translated) {
+                el.setAttribute("aria-label", translated);
             }
         });
     }

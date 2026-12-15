@@ -63,7 +63,7 @@ class InspectorOrchestrator:
 
         # run enabled inspectors using shared structure
         if check_format:
-            all_issues.extend(MarginInspector.inspect(doc, config))
+            all_issues.extend(MarginInspector.inspect(doc, config, doc_struct=doc_struct))
             all_issues.extend(TypographyInspector.inspect(doc, config, doc_struct=doc_struct))
             all_issues.extend(HeadingInspector.inspect(doc, config, doc_struct=doc_struct))
             all_issues.extend(CaptionInspector.inspect(doc, config, doc_struct=doc_struct))
@@ -107,6 +107,8 @@ class InspectorOrchestrator:
         # build preview elements for fallback canvas
         preview_elements = []
         body_elements = list(doc._body._element)
+        paragraphs = doc.paragraphs
+        tables = doc.tables
         p_idx = 0
         tbl_idx = 0
         curr_sec = 1
@@ -116,8 +118,8 @@ class InspectorOrchestrator:
         for elem in body_elements:
             if elem.tag.endswith('p'):
                 p_idx += 1
-                if p_idx <= len(doc.paragraphs):
-                    p = doc.paragraphs[p_idx - 1]
+                if p_idx <= len(paragraphs):
+                    p = paragraphs[p_idx - 1]
                     txt = get_visible_text(p._p).strip()
                     has_visual = bool(p._p.xpath('.//w:drawing') or p._p.xpath('.//w:pict'))
                     sec_idx = para_sec_map.get(p_idx, curr_sec)
@@ -163,8 +165,8 @@ class InspectorOrchestrator:
                         curr_sec = sec_idx + 1
             elif elem.tag.endswith('tbl'):
                 tbl_idx += 1
-                if tbl_idx <= len(doc.tables):
-                    tbl = doc.tables[tbl_idx - 1]
+                if tbl_idx <= len(tables):
+                    tbl = tables[tbl_idx - 1]
                     headers = []
                     rows_data = []
                     if len(tbl.rows) > 0:

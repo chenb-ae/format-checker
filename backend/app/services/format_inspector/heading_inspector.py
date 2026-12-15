@@ -1,6 +1,7 @@
 import re
 from typing import List, Dict, Optional, Any
 from docx import Document
+from docx.oxml.ns import qn
 from backend.app.schemas.rule_schema import InspectionRuleConfig, HeadingLevelRule
 from backend.app.models.report_models import IssueItem, LocationInfo
 from backend.app.services.docx_parser.structure_extractor import StructureExtractor, DocumentStructure
@@ -12,7 +13,8 @@ from backend.app.services.docx_parser.style_extractor import (
     get_effective_italic,
     is_effectively_all_caps,
     get_visible_text,
-    is_toc_or_index_entry
+    is_toc_or_index_entry,
+    _iter_style_chain,
 )
 
 class HeadingInspector:
@@ -44,6 +46,199 @@ class HeadingInspector:
     )
 
     ROMAN_VALUES = {'I': 1, 'V': 5, 'X': 10, 'L': 50, 'C': 100, 'D': 500, 'M': 1000}
+    MANUAL_TOC_LINE_RE = re.compile(r"(?:\.{4,}\s*(?:[ivxlcdm]+|\d+)|\t\s*(?:[ivxlcdm]+|\d+))$", re.IGNORECASE)
+
+    @staticmethod
+    def _is_ooxml_bool_on(elm) -> bool:
+        val = elm.get(qn("w:val"))
+        return val is None or val.lower() not in ("0", "false", "off")
+
+    @classmethod
+    def _has_effective_page_break_before(cls, paragraph) -> bool:
+        p_pr = paragraph._p.pPr
+        if p_pr is not None:
+            pbb = p_pr.find(qn("w:pageBreakBefore"))
+            if pbb is not None:
+                return cls._is_ooxml_bool_on(pbb)
+        for style in _iter_style_chain(paragraph):
+            s_elm = getattr(style, "_element", None)
+            s_ppr = s_elm.find(qn("w:pPr")) if s_elm is not None else None
+            if s_ppr is not None:
+                s_pbb = s_ppr.find(qn("w:pageBreakBefore"))
+                if s_pbb is not None:
+                    return cls._is_ooxml_bool_on(s_pbb)
+        return False
+
+    @staticmethod
+    def _elem_has_page_break(p_elm) -> bool:
+        return any((br.get(qn("w:type")) or "").lower() == "page" for br in p_elm.iter(qn("w:br")))
+
+    @staticmethod
+    def _elem_has_new_page_sect_break(p_elm) -> bool:
+        p_pr = p_elm.find(qn("w:pPr"))
+        if p_pr is None:
+            return False
+        sect_pr = p_pr.find(qn("w:sectPr"))
+        if sect_pr is None:
+            return False
+        s_type = sect_pr.find(qn("w:type"))
+        val = (s_type.get(qn("w:val")) or "nextPage").lower() if s_type is not None else "nextPage"
+        return val != "continuous"
+
+    @classmethod
+    def _count_preceding_empty_paragraphs(cls, p_elm) -> int:
+        count = 0
+        prev_el = p_elm.getprevious()
+        while prev_el is not None and prev_el.tag == qn("w:p"):
+            if get_visible_text(prev_el).strip():
+                break
+            if (
+                cls._elem_has_page_break(prev_el)
+                or prev_el.find(f".//{qn('w:sectPr')}") is not None
+                or prev_el.find(f".//{qn('w:drawing')}") is not None
+                or prev_el.find(f".//{qn('w:pict')}") is not None
+            ):
+                break
+            count += 1
+            prev_el = prev_el.getprevious()
+        return count
+
+    @classmethod
+    def _has_explicit_break_before(cls, p_elm) -> bool:
+        if cls._elem_has_page_break(p_elm):
+            return True
+        prev_el = p_elm.getprevious()
+        while prev_el is not None and prev_el.tag == qn("w:p"):
+            if cls._elem_has_page_break(prev_el) or cls._elem_has_new_page_sect_break(prev_el):
+                return True
+            if get_visible_text(prev_el).strip():
+                break
+            prev_el = prev_el.getprevious()
+        return False
+
+    @classmethod
+    def _inspect_chapter_page_breaks(
+        cls,
+        structure: DocumentStructure,
+        paragraphs: list,
+        require_chapter_new_page: bool = False,
+    ) -> List[IssueItem]:
+        """detect manual Enter spacing before Heading 1 and optional missing chapter page breaks"""
+        issues: List[IssueItem] = []
+        h1_items = [
+            {"paragraph_index": h.paragraph_index, "text": h.text}
+            for h in structure.all_headings
+            if h.level == 1
+        ]
+        for u in structure.unassigned_headings:
+            if u.get("derived_level") == 1:
+                h1_items.append({"paragraph_index": u["paragraph_index"], "text": u["text"]})
+        h1_items.sort(key=lambda x: x["paragraph_index"])
+
+        for idx_in_list, item in enumerate(h1_items):
+            if idx_in_list == 0:
+                continue
+            p_idx = item["paragraph_index"]
+            if p_idx < 1 or p_idx > len(paragraphs):
+                continue
+            p = paragraphs[p_idx - 1]
+            snippet = item["text"][:80]
+
+            empty_before = cls._count_preceding_empty_paragraphs(p._p)
+            if empty_before >= 3:
+                issues.append(IssueItem(
+                    category="HEADING",
+                    severity="WARNING",
+                    code="HEADING_MANUAL_PAGE_BREAK_SPACES",
+                    message=(
+                        f"Đề mục cấp 1 '{snippet[:50]}' đang bị đẩy xuống bằng {empty_before} dòng trống (Enter liên tiếp) "
+                        f"thay vì dùng ngắt trang chuẩn."
+                    ),
+                    expected="Ngắt trang bằng Page Break (Ctrl+Enter) hoặc Page break before",
+                    actual=f"{empty_before} dòng trống liên tiếp trước đề mục",
+                    location=LocationInfo(paragraph_index=p_idx, snippet=snippet),
+                    suggestion="Xóa các dòng trống thừa và dùng Insert → Page Break hoặc bật 'Page break before' trong Style Heading 1.",
+                    fixable=False,
+                ))
+                continue
+
+            if require_chapter_new_page:
+                has_break = cls._has_effective_page_break_before(p) or cls._has_explicit_break_before(p._p)
+                if not has_break:
+                    issues.append(IssueItem(
+                        category="HEADING",
+                        severity="WARNING",
+                        code="HEADING_CHAPTER_NEW_PAGE_MISSING",
+                        message=(
+                            f"Đề mục cấp 1 '{snippet[:50]}' chưa có ngắt trang cố định đầu chương "
+                            f"(Page break before / Page Break / Section Break)."
+                        ),
+                        expected="Bắt đầu trang mới bằng Page break before hoặc Page Break",
+                        actual="Không có ngắt trang cố định",
+                        location=LocationInfo(paragraph_index=p_idx, snippet=snippet),
+                        suggestion="Bật 'Page break before' trong Style Heading 1 (hoặc dùng Insert → Page Break trước tên chương).",
+                        fixable=True,
+                    ))
+
+        return issues
+
+    @classmethod
+    def _inspect_toc(cls, structure: DocumentStructure, paragraphs: list) -> List[IssueItem]:
+        """detect manually typed TOC or missing automatic TOC on long theses"""
+        if structure.toc_found:
+            return []
+
+        issues: List[IssueItem] = []
+        toc_idx = structure.toc_paragraph_index
+        if toc_idx is not None and 1 <= toc_idx <= len(paragraphs):
+            toc_snippet = get_visible_text(paragraphs[toc_idx - 1]._p).strip()[:80]
+            manual_lines = 0
+            scanned = 0
+            for j in range(toc_idx, min(len(paragraphs), toc_idx + 60)):
+                txt = get_visible_text(paragraphs[j]._p).strip()
+                if not txt:
+                    continue
+                scanned += 1
+                if cls.MANUAL_TOC_LINE_RE.search(txt):
+                    manual_lines += 1
+                elif (
+                    cls.CHAPTER_PATTERN.match(txt)
+                    or cls.UNNUMBERED_SECTION_PATTERN.match(txt)
+                ):
+                    break
+                if scanned >= 40:
+                    break
+            if manual_lines >= 1:
+                issues.append(IssueItem(
+                    category="HEADING",
+                    severity="WARNING",
+                    code="TOC_MANUAL_DETECTED",
+                    message="Phát hiện Mục lục được gõ thủ công bằng dấu chấm/tab thay vì dùng Mục lục tự động của Word.",
+                    expected="Mục lục tự động (Table of Contents)",
+                    actual=f"Mục lục gõ tay ({manual_lines} dòng)",
+                    location=LocationInfo(paragraph_index=toc_idx, snippet=toc_snippet),
+                    suggestion="Xóa mục lục gõ tay và vào References → Table of Contents để tạo Mục lục tự động từ các Heading.",
+                    fixable=False,
+                ))
+                return issues
+
+        h1_count = (
+            sum(1 for h in structure.all_headings if h.level == 1)
+            + sum(1 for u in structure.unassigned_headings if u.get("derived_level") == 1)
+        )
+        if h1_count >= 3 and structure.total_paragraphs_count >= 40:
+            issues.append(IssueItem(
+                category="HEADING",
+                severity="WARNING",
+                code="TOC_MISSING",
+                message="Tài liệu dài có nhiều chương nhưng chưa có Mục lục tự động (Table of Contents).",
+                expected="Có Mục lục tự động (Table of Contents)",
+                actual="Không tìm thấy Mục lục tự động",
+                suggestion="Vào References → Table of Contents để chèn Mục lục tự động sau trang bìa/lời cảm ơn.",
+                fixable=False,
+            ))
+
+        return issues
 
     @classmethod
     def _roman_to_int(cls, s: str, max_val: int = 50) -> Optional[int]:
@@ -343,20 +538,22 @@ class HeadingInspector:
                 max_heading_levels=max_levels
             )
 
+        paragraphs = doc.paragraphs
+
         # flag missing outline when > 50 paragraphs have zero headings
         if structure.total_paragraphs_count > 50 and len(structure.all_headings) == 0:
             cover_set = set(structure.cover_page_paragraphs)
             anchor_idx = 1
             snippet = ""
-            for idx_p, p_item in enumerate(doc.paragraphs, start=1):
+            for idx_p, p_item in enumerate(paragraphs, start=1):
                 vis = get_visible_text(p_item._p).strip()
                 if not vis or idx_p in cover_set or is_toc_or_index_entry(p_item, vis):
                     continue
                 anchor_idx = idx_p
                 snippet = vis[:80]
                 break
-            if not snippet and doc.paragraphs:
-                snippet = get_visible_text(doc.paragraphs[0]._p).strip()[:80]
+            if not snippet and paragraphs:
+                snippet = get_visible_text(paragraphs[0]._p).strip()[:80]
             issues.append(IssueItem(
                 category="HEADING",
                 severity="ERROR",
@@ -527,7 +724,7 @@ class HeadingInspector:
             if not rule:
                 continue
 
-            p = doc.paragraphs[node.paragraph_index - 1]
+            p = paragraphs[node.paragraph_index - 1]
             text_strip = node.text
             snippet = text_strip[:60]
 
@@ -638,5 +835,9 @@ class HeadingInspector:
 
         # numbering sequence continuity and duplicates
         issues.extend(cls._inspect_heading_sequences(structure, doc))
+
+        # chapter page breaks and automatic TOC checks
+        issues.extend(cls._inspect_chapter_page_breaks(structure, paragraphs, require_chapter_new_page=config.require_chapter_new_page))
+        issues.extend(cls._inspect_toc(structure, paragraphs))
 
         return issues

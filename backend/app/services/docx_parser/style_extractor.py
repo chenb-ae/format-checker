@@ -1,5 +1,6 @@
 import re
 import unicodedata
+import weakref
 from typing import List, Optional, Tuple
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
@@ -10,12 +11,145 @@ from lxml import etree
 _MC_FALLBACK = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
 _A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _TOC_INDEX_SUFFIX_RE = re.compile(r"(\.{3,}|\t)\s*(?:[ivxlcdm]+|\d+)$", re.IGNORECASE)
+_STYLE_CACHE: "weakref.WeakKeyDictionary[object, dict]" = weakref.WeakKeyDictionary()
+
+
+def _get_style_cache(doc_or_paragraph) -> Optional[dict]:
+    if doc_or_paragraph is None:
+        return None
+    if hasattr(doc_or_paragraph, "styles"):
+        try:
+            styles = doc_or_paragraph.styles
+        except Exception:
+            return None
+    else:
+        part = getattr(doc_or_paragraph, "part", None)
+        styles = getattr(part, "styles", None) if part is not None else None
+    if styles is None:
+        return None
+    styles_elm = getattr(styles, "_element", None)
+    if styles_elm is None:
+        return None
+
+    count = len(styles_elm)
+    cached = _STYLE_CACHE.get(styles_elm)
+    if cached is not None and cached["count"] == count:
+        return cached
+
+    by_id = {}
+    names_by_id = {}
+    base_id_by_id = {}
+    default_para = None
+    normal_style = None
+    for s in styles:
+        s_elm = s._element
+        if (s_elm.get(qn("w:type")) or "paragraph") != "paragraph":
+            continue
+        sid = s.style_id
+        if not sid:
+            continue
+        by_id[sid] = s
+        s_name = s.name or ""
+        names_by_id[sid] = s_name
+        based_on = s_elm.find(qn("w:basedOn"))
+        if based_on is not None:
+            base_id_by_id[sid] = based_on.get(qn("w:val"))
+        if s_name == "Normal" and normal_style is None:
+            normal_style = s
+        if s_elm.get(qn("w:default")) in ("1", "true", "on"):
+            default_para = s
+
+    doc_defaults = styles_elm.find(qn("w:docDefaults"))
+    rpr_def = doc_defaults.find(qn("w:rPrDefault")) if doc_defaults is not None else None
+    ppr_def = doc_defaults.find(qn("w:pPrDefault")) if doc_defaults is not None else None
+
+    cached = {
+        "count": count,
+        "by_id": by_id,
+        "names_by_id": names_by_id,
+        "base_id_by_id": base_id_by_id,
+        "default_para": default_para,
+        "default_para_name": (default_para.name or "") if default_para is not None else "",
+        "normal_style": normal_style,
+        "doc_defaults_rpr": rpr_def.find(qn("w:rPr")) if rpr_def is not None else None,
+        "doc_defaults_ppr": ppr_def.find(qn("w:pPr")) if ppr_def is not None else None,
+        "theme_fonts": {},
+    }
+    try:
+        _STYLE_CACHE[styles_elm] = cached
+    except TypeError:
+        pass
+    return cached
+
+
+def _get_p_style_id(paragraph) -> Optional[str]:
+    p_elm = getattr(paragraph, "_p", None)
+    if p_elm is None:
+        return None
+    p_pr = p_elm.pPr
+    if p_pr is None:
+        return None
+    p_style = p_pr.pStyle
+    return p_style.val if p_style is not None else None
+
+
+def get_paragraph_style(paragraph):
+    """resolve paragraph style via per-document styles cache"""
+    if paragraph is None:
+        return None
+    cache = _get_style_cache(paragraph)
+    if cache is None:
+        return getattr(paragraph, "style", None)
+    sid = _get_p_style_id(paragraph)
+    if sid:
+        style = cache["by_id"].get(sid)
+        if style is not None:
+            return style
+    return cache["default_para"]
+
+
+def _iter_style_chain(paragraph):
+    cache = _get_style_cache(paragraph)
+    curr = get_paragraph_style(paragraph)
+    visited = set()
+    while curr is not None:
+        key = id(curr._element) if hasattr(curr, "_element") else id(curr)
+        if key in visited:
+            break
+        visited.add(key)
+        yield curr
+        if cache is not None:
+            sid = getattr(curr, "style_id", None)
+            if sid in cache["by_id"]:
+                base_id = cache["base_id_by_id"].get(sid)
+                curr = cache["by_id"].get(base_id) if base_id else None
+                continue
+        curr = getattr(curr, "base_style", None)
+
+
+def _get_normal_style(doc):
+    cache = _get_style_cache(doc)
+    if cache is not None:
+        return cache["normal_style"]
+    try:
+        return doc.styles["Normal"]
+    except Exception:
+        return None
 
 
 def safe_style_name(paragraph, default: str = "Normal") -> str:
     """return paragraph style name or fallback when style or name is missing"""
-    if paragraph is not None and paragraph.style is not None and paragraph.style.name:
-        return paragraph.style.name
+    if paragraph is None:
+        return default
+    cache = _get_style_cache(paragraph)
+    if cache is not None:
+        sid = _get_p_style_id(paragraph)
+        if sid and sid in cache["names_by_id"]:
+            return cache["names_by_id"][sid] or default
+        return cache["default_para_name"] or default
+    style = getattr(paragraph, "style", None)
+    if style is not None and style.name:
+        return style.name
     return default
 
 
@@ -68,12 +202,108 @@ def get_visible_text(p_or_elem, include_textboxes: bool = False) -> str:
     return unicodedata.normalize("NFC", "".join(parts))
 
 
+STRIP_SECTION_PREFIX_RE = re.compile(
+    r"^((?:CHƯƠNG|CHAPTER|PHẦN|PART|SECTION)\s+(?:[IVXLCDM]+|\d+)\s*[:\.\-–—]?|\d+(?:\.\d+)*\s*[:\.\-–—]?)\s*",
+    re.IGNORECASE,
+)
+BIB_HEADER_RE = re.compile(
+    r"^(?:DANH\s+MỤC\s+|LIST\s+OF\s+)?(TÀI\s+LIỆU\s+THAM\s+KHẢO|TÀI\s+LIỆU\s+TRÍCH\s+DẪN|REFERENCES|BIBLIOGRAPHY|WORKS\s+CITED)\b",
+    re.IGNORECASE,
+)
+APPENDIX_HEADER_RE = re.compile(r"^(PHỤ\s+LỤC|APPENDI(?:X|CES))\b", re.IGNORECASE)
+_BIB_PROSE_TAIL_RE = re.compile(
+    r"^(?:được|là|của|trong|về|cho|nên|phải|bao\s+gồm|gồm|sẽ|có|đã|are|is|were|was|will|can|should|must|that|which|in|for|from)\b",
+    re.IGNORECASE,
+)
+_BIB_TABLE_HEADER_RE = re.compile(
+    r"^(?:stt|no\.?|#|tt)\s+(?:tài\s+liệu|reference|nguồn|nội\s+dung|trích\s+dẫn)",
+    re.IGNORECASE,
+)
 _SDT_BIB_HEADER_RE = re.compile(
     r"^(?:(?:CHƯƠNG|CHAPTER|PHẦN|PART|SECTION)\s+(?:[IVXLCDM]+|\d+)\s*[:\.\-–—]?|\d+(?:\.\d+)*\s*[:\.\-–—]?)?\s*"
-    r"(?:DANH\s+MỤC\s+)?(TÀI\s+LIỆU\s+THAM\s+KHẢO|TÀI\s+LIỆU\s+TRÍCH\s+DẪN|REFERENCES|BIBLIOGRAPHY|WORKS\s+CITED)\b",
+    r"(?:DANH\s+MỤC\s+|LIST\s+OF\s+)?(TÀI\s+LIỆU\s+THAM\s+KHẢO|TÀI\s+LIỆU\s+TRÍCH\s+DẪN|REFERENCES|BIBLIOGRAPHY|WORKS\s+CITED)\b",
     re.IGNORECASE,
 )
 _SDT_TOC_HEADER_RE = re.compile(r"^(MỤC\s+LỤC|TABLE\s+OF\s+CONTENTS)\b", re.IGNORECASE)
+
+
+def is_bibliography_heading(paragraph, text_strip: Optional[str] = None, cover_set=None, p_idx: Optional[int] = None) -> bool:
+    """true if paragraph is a bibliography section heading rather than cover, TOC, list, or prose"""
+    if cover_set and p_idx is not None and p_idx in cover_set:
+        return False
+    txt = text_strip if text_strip is not None else get_visible_text(paragraph).strip()
+    if not txt or txt.startswith(("-", "•", "*")) or is_toc_or_index_entry(paragraph, txt):
+        return False
+    clean_t = STRIP_SECTION_PREFIX_RE.sub("", txt).strip()
+    m = BIB_HEADER_RE.match(clean_t)
+    if not m:
+        return False
+    tail = clean_t[m.end():].strip()
+    if not tail or re.match(r"^[:\.\-–—]*$", tail) or tail.startswith("("):
+        return True
+    if len(clean_t) > 60 or len(clean_t.split()) > 8 or clean_t.endswith("."):
+        return False
+    return not bool(_BIB_PROSE_TAIL_RE.match(tail))
+
+
+def is_appendix_heading(paragraph, text_strip: Optional[str] = None) -> bool:
+    """true if paragraph starts an appendix section rather than a bibliography reference"""
+    txt = text_strip if text_strip is not None else get_visible_text(paragraph).strip()
+    if not txt or is_toc_or_index_entry(paragraph, txt):
+        return False
+    if re.match(r"^\[\d+\]", txt) or re.search(r"\(\s*(?:19|20)\d{2}[a-z]?\s*\)", txt):
+        return False
+    clean_t = STRIP_SECTION_PREFIX_RE.sub("", txt).strip()
+    if len(clean_t) > 80:
+        return False
+    return bool(APPENDIX_HEADER_RE.match(clean_t))
+
+
+def extract_bibliography_tables_after(doc, bib_start_idx: int, bib_end_idx: int) -> List[Tuple[int, str]]:
+    """extract bibliography rows from tables placed between bib_start_idx and bib_end_idx"""
+    body = getattr(getattr(doc, "_body", None), "_element", None)
+    if body is None or bib_start_idx < 0:
+        return []
+    rows: List[Tuple[int, str]] = []
+    p_count = 0
+    tbl_count = 0
+    for child in body:
+        if child.tag == qn("w:p"):
+            p_count += 1
+        elif child.tag == qn("w:tbl"):
+            tbl_count += 1
+            if (bib_start_idx + 1) <= p_count < (bib_end_idx + 1):
+                for tr in child.findall(qn("w:tr")):
+                    cell_texts = []
+                    for tc in tr.findall(qn("w:tc")):
+                        c_parts = [get_visible_text(p_c).strip() for p_c in tc.findall(qn("w:p"))]
+                        c_txt = " ".join(c for c in c_parts if c).strip()
+                        if c_txt:
+                            cell_texts.append(c_txt)
+                    row_txt = " ".join(cell_texts).strip()
+                    if row_txt and not _BIB_TABLE_HEADER_RE.match(row_txt):
+                        rows.append((tbl_count, row_txt))
+    return rows
+
+
+_TOC_FIELD_RE = re.compile(r"\bTOC\b", re.IGNORECASE)
+_TOC_CAPTIONS_FLAG_RE = re.compile(r"\\c\b", re.IGNORECASE)
+
+
+def doc_has_toc_field(doc) -> bool:
+    """true if document body contains an automatic Word TOC field (excluding Table of Figures TOC \\c)"""
+    body = getattr(getattr(doc, "_body", None), "_element", None)
+    if body is None:
+        return False
+    for instr in body.iter(qn("w:instrText")):
+        txt = (instr.text or "").strip()
+        if txt and _TOC_FIELD_RE.search(txt) and not _TOC_CAPTIONS_FLAG_RE.search(txt):
+            return True
+    for fld in body.iter(qn("w:fldSimple")):
+        ins = (fld.get(qn("w:instr")) or "").strip()
+        if ins and _TOC_FIELD_RE.search(ins) and not _TOC_CAPTIONS_FLAG_RE.search(ins):
+            return True
+    return False
 
 
 def doc_has_sdt_toc(doc) -> bool:
@@ -185,6 +415,9 @@ def _get_styles_root(doc_or_paragraph):
 
 
 def _get_doc_defaults_rpr(doc):
+    cache = _get_style_cache(doc)
+    if cache is not None:
+        return cache["doc_defaults_rpr"]
     styles_root = _get_styles_root(doc)
     if styles_root is None:
         return None
@@ -196,6 +429,9 @@ def _get_doc_defaults_rpr(doc):
 
 
 def _get_doc_defaults_ppr(doc_or_paragraph):
+    cache = _get_style_cache(doc_or_paragraph)
+    if cache is not None:
+        return cache["doc_defaults_ppr"]
     styles_root = _get_styles_root(doc_or_paragraph)
     if styles_root is None:
         return None
@@ -210,20 +446,27 @@ def _get_theme_font(doc, theme_hint: str = "minor") -> Optional[str]:
     """resolve minor/major latin font from theme XML part if present"""
     if doc is None:
         return None
+    bucket = "majorFont" if "major" in theme_hint.lower() else "minorFont"
+    cache = _get_style_cache(doc)
+    if cache is not None and bucket in cache["theme_fonts"]:
+        return cache["theme_fonts"][bucket]
+    result = None
     try:
         pkg = doc.part.package
         for part in pkg.parts:
             if "theme" in str(part.partname).lower():
                 root = etree.fromstring(part.blob)
-                bucket = "majorFont" if "major" in theme_hint.lower() else "minorFont"
                 latin = root.find(f".//{{{_A_NS}}}{bucket}/{{{_A_NS}}}latin")
                 if latin is not None:
                     typeface = latin.get("typeface")
                     if typeface:
-                        return typeface
+                        result = typeface
+                        break
     except Exception:
         pass
-    return None
+    if cache is not None:
+        cache["theme_fonts"][bucket] = result
+    return result
 
 
 def _get_rpr_font_name(rPr, doc=None) -> Optional[str]:
@@ -270,25 +513,21 @@ def get_effective_font_name(run, paragraph, doc) -> str:
     if r_font:
         return r_font
 
-    curr = paragraph.style if paragraph else None
-    while curr:
+    for curr in _iter_style_chain(paragraph):
         if curr.font and curr.font.name:
             return curr.font.name
         s_rpr = curr._element.find(qn("w:rPr"))
         s_font = _get_rpr_font_name(s_rpr, doc)
         if s_font:
             return s_font
-        curr = curr.base_style
 
-    try:
-        normal_style = doc.styles["Normal"]
+    normal_style = _get_normal_style(doc)
+    if normal_style is not None:
         if normal_style.font and normal_style.font.name:
             return normal_style.font.name
         n_font = _get_rpr_font_name(normal_style._element.find(qn("w:rPr")), doc)
         if n_font:
             return n_font
-    except KeyError:
-        pass
 
     dd_font = _get_rpr_font_name(_get_doc_defaults_rpr(doc), doc)
     if dd_font:
@@ -310,24 +549,20 @@ def get_effective_font_size(run, paragraph, doc) -> float:
     if r_sz is not None:
         return r_sz
 
-    curr = paragraph.style if paragraph else None
-    while curr:
+    for curr in _iter_style_chain(paragraph):
         if curr.font and curr.font.size is not None:
             return round(curr.font.size.pt, 1)
         s_sz = _get_rpr_font_size(curr._element.find(qn("w:rPr")))
         if s_sz is not None:
             return s_sz
-        curr = curr.base_style
 
-    try:
-        normal_style = doc.styles["Normal"]
+    normal_style = _get_normal_style(doc)
+    if normal_style is not None:
         if normal_style.font and normal_style.font.size is not None:
             return round(normal_style.font.size.pt, 1)
         n_sz = _get_rpr_font_size(normal_style._element.find(qn("w:rPr")))
         if n_sz is not None:
             return n_sz
-    except KeyError:
-        pass
 
     dd_sz = _get_rpr_font_size(_get_doc_defaults_rpr(doc))
     if dd_sz is not None:
@@ -372,17 +607,16 @@ def get_effective_alignment(paragraph) -> str:
     if xml_fallback:
         return xml_fallback
 
-    if align is None and paragraph.style:
-        curr = paragraph.style
-        while curr and align is None:
+    if align is None:
+        for curr in _iter_style_chain(paragraph):
             align = _safe_pf_alignment(curr)
-            if align is None:
-                xml_style = _extract_xml_alignment(curr._element.find(qn("w:pPr")))
-                if xml_style:
-                    return xml_style
-            curr = curr.base_style
+            if align is not None:
+                break
+            xml_style = _extract_xml_alignment(curr._element.find(qn("w:pPr")))
+            if xml_style:
+                return xml_style
 
-    if align == WD_ALIGN_PARAGRAPH.JUSTIFY:
+    if align in (WD_ALIGN_PARAGRAPH.JUSTIFY, WD_ALIGN_PARAGRAPH.DISTRIBUTE):
         return "JUSTIFY"
     elif align == WD_ALIGN_PARAGRAPH.LEFT:
         return "LEFT"
@@ -430,15 +664,13 @@ def get_effective_line_spacing_detail(paragraph) -> Tuple[float, str]:
     if xml_ls is not None:
         return xml_ls
 
-    curr = paragraph.style if paragraph else None
-    while curr:
+    for curr in _iter_style_chain(paragraph):
         s_ls = _convert_pf_line_spacing(curr.paragraph_format.line_spacing)
         if s_ls is not None:
             return s_ls
         xml_s_ls = _extract_xml_line_spacing_detail(curr._element.find(qn("w:pPr")))
         if xml_s_ls is not None:
             return xml_s_ls
-        curr = curr.base_style
 
     dd_ls = _extract_xml_line_spacing_detail(_get_doc_defaults_ppr(paragraph))
     if dd_ls is not None:
@@ -466,11 +698,11 @@ def _extract_xml_spacing_pt(ppr_elm, attr_name: str) -> Optional[float]:
 
 def get_effective_spacing_before(paragraph) -> float:
     sb = paragraph.paragraph_format.space_before
-    if sb is None and paragraph.style:
-        curr = paragraph.style
-        while curr and sb is None:
+    if sb is None:
+        for curr in _iter_style_chain(paragraph):
             sb = curr.paragraph_format.space_before
-            curr = curr.base_style
+            if sb is not None:
+                break
     if sb is not None:
         return round(sb.pt, 1)
     dd_sb = _extract_xml_spacing_pt(_get_doc_defaults_ppr(paragraph), "w:before")
@@ -481,11 +713,11 @@ def get_effective_spacing_before(paragraph) -> float:
 
 def get_effective_spacing_after(paragraph) -> float:
     sa = paragraph.paragraph_format.space_after
-    if sa is None and paragraph.style:
-        curr = paragraph.style
-        while curr and sa is None:
+    if sa is None:
+        for curr in _iter_style_chain(paragraph):
             sa = curr.paragraph_format.space_after
-            curr = curr.base_style
+            if sa is not None:
+                break
     if sa is not None:
         return round(sa.pt, 1)
     dd_sa = _extract_xml_spacing_pt(_get_doc_defaults_ppr(paragraph), "w:after")
@@ -496,32 +728,27 @@ def get_effective_spacing_after(paragraph) -> float:
 
 def get_effective_first_line_indent(paragraph) -> float:
     fli = paragraph.paragraph_format.first_line_indent
-    if fli is None and paragraph.style:
-        curr = paragraph.style
-        while curr and fli is None:
+    if fli is None:
+        for curr in _iter_style_chain(paragraph):
             fli = curr.paragraph_format.first_line_indent
-            curr = curr.base_style
+            if fli is not None:
+                break
     if fli is not None:
         return round(fli.cm, 2)
     return 0.0
 
 
 def _get_style_bool_prop(paragraph, doc, prop_name: str, default: bool = False) -> bool:
-    curr = paragraph.style if paragraph else None
-    while curr:
+    for curr in _iter_style_chain(paragraph):
         if curr.font:
             val = getattr(curr.font, prop_name, None)
             if val is not None:
                 return bool(val)
-        curr = curr.base_style
-    try:
-        normal_style = doc.styles["Normal"]
-        if normal_style.font:
-            val = getattr(normal_style.font, prop_name, None)
-            if val is not None:
-                return bool(val)
-    except KeyError:
-        pass
+    normal_style = _get_normal_style(doc)
+    if normal_style is not None and normal_style.font:
+        val = getattr(normal_style.font, prop_name, None)
+        if val is not None:
+            return bool(val)
     return default
 
 

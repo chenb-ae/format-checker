@@ -12,6 +12,8 @@ from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import qn, nsdecls
 
 from backend.app.schemas.rule_schema import InspectionRuleConfig, HeadingLevelRule
+from backend.app.services.docx_parser.structure_extractor import StructureExtractor
+from backend.app.services.docx_parser.style_extractor import get_visible_text, safe_style_name
 from backend.app.services.format_inspector.margin_inspector import PAPER_SIZES_CM
 
 
@@ -33,7 +35,7 @@ class DocAutoFixer:
         if rFonts is None:
             rFonts = OxmlElement("w:rFonts")
             rPr.append(rFonts)
-        for theme_attr in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:csTheme"):
+        for theme_attr in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
             rFonts.attrib.pop(qn(theme_attr), None)
         rFonts.set(qn("w:ascii"), font_name)
         rFonts.set(qn("w:hAnsi"), font_name)
@@ -122,6 +124,8 @@ class DocAutoFixer:
             pf_h.keep_with_next = True
             pf_h.keep_together = True
             pf_h.first_line_indent = Cm(0)
+            if lvl == 0 and config.require_chapter_new_page:
+                pf_h.page_break_before = True
             if rule and rule.indent_cm > 0:
                 pf_h.left_indent = Cm(rule.indent_cm)
 
@@ -171,6 +175,12 @@ class DocAutoFixer:
             pf_tbl.space_after = Pt(2.0)
             pf_tbl.first_line_indent = Cm(0)
 
+        # suppress leading blank page when Heading 1 has pageBreakBefore and starts document with no cover
+        if config.require_chapter_new_page:
+            first_non_empty = next((p for p in doc.paragraphs if get_visible_text(p._p).strip()), None)
+            if first_non_empty is not None and safe_style_name(first_non_empty, "").lower() == "heading 1":
+                first_non_empty.paragraph_format.page_break_before = False
+
     @classmethod
     def fix_margins(cls, doc: Document, config: InspectionRuleConfig):
         """set section page margins and normalize paper size from rule config while keeping orientation"""
@@ -199,6 +209,7 @@ class DocAutoFixer:
             section.bottom_margin = Cm(config.page_margin.bottom_cm)
             section.left_margin = Cm(config.page_margin.left_cm)
             section.right_margin = Cm(config.page_margin.right_cm)
+            section.gutter = Cm(0)
 
     @classmethod
     def ensure_heading_multilevel_list(
@@ -434,6 +445,19 @@ class DocAutoFixer:
                         numId_elm = OxmlElement("w:numId")
                         numPr.append(numId_elm)
                     numId_elm.set(qn("w:val"), target_num_id)
+
+        # suppress auto-numbering on unnumbered Heading 1 sections (e.g. TOC, References, Appendices)
+        for p in doc.paragraphs:
+            if safe_style_name(p, "").lower() != "heading 1":
+                continue
+            txt = get_visible_text(p._p).strip()
+            if not txt or not StructureExtractor.UNNUMBERED_SECTION_PATTERN.match(txt):
+                continue
+            p_pr = p._p.get_or_add_pPr()
+            if p_pr.find(qn("w:numPr")) is None:
+                # use schema-aware CT_PPr insertion so <w:numPr> precedes spacing/ind/jc/rPr/sectPr
+                num_pr = p_pr.get_or_add_numPr()
+                num_pr.get_or_add_numId().val = 0
 
         return target_abs_id, target_num_id
 

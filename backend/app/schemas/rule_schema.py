@@ -1,6 +1,38 @@
 import re
-from typing import List, Literal, Optional
+try:
+    import re._parser as _re_parser
+except ImportError:
+    import sre_parse as _re_parser
+from typing import List, Optional, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
+
+
+_MAX_REGEX_LEN = 200
+_SAFE_BUILTIN_REGEXES = frozenset({
+    r"\[(\d+(?:\s*[-–—]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–—]\s*\d+)?)*)\]",
+    r"\((?:[A-ZÀ-Ỹa-zà-ỹ\s&]+,\s*\d{4}[a-z]?(?:;\s*[A-ZÀ-Ỹa-zà-ỹ\s&]+,\s*\d{4}[a-z]?)*)\)",
+})
+
+
+def _has_nested_quantifier(nodes, in_repeat: bool = False) -> bool:
+    for op, av in nodes:
+        if op in (_re_parser.MAX_REPEAT, _re_parser.MIN_REPEAT):
+            _, max_rep, sub = av
+            is_rep = max_rep > 1
+            if is_rep and in_repeat:
+                return True
+            if _has_nested_quantifier(sub, in_repeat or is_rep):
+                return True
+        elif op == _re_parser.SUBPATTERN:
+            if _has_nested_quantifier(av[3], in_repeat):
+                return True
+        elif op == _re_parser.BRANCH:
+            if in_repeat:
+                return True
+            for branch in av[1]:
+                if _has_nested_quantifier(branch, in_repeat):
+                    return True
+    return False
 
 
 class _StrictRuleModel(BaseModel):
@@ -19,10 +51,15 @@ def _validate_regex_pattern(pattern: Optional[str]) -> Optional[str]:
         return None
     if not pattern.strip():
         raise ValueError("Biểu thức regex không được để trống.")
+    if len(pattern) > _MAX_REGEX_LEN:
+        raise ValueError(f"Biểu thức regex vượt quá độ dài tối đa ({_MAX_REGEX_LEN} ký tự).")
     try:
         re.compile(pattern)
+        parsed = _re_parser.parse(pattern)
     except re.error as exc:
         raise ValueError(f"Biểu thức regex không hợp lệ: {exc}") from exc
+    if pattern not in _SAFE_BUILTIN_REGEXES and _has_nested_quantifier(parsed):
+        raise ValueError("Biểu thức regex chứa quantifier lồng nhau không an toàn (ReDoS).")
     return pattern
 
 
@@ -98,6 +135,7 @@ class CitationRule(_StrictRuleModel):
     check_missing_citations: bool = Field(True, description="Kiểm tra trích dẫn thiếu trong danh mục")
     check_alphabetical_order: bool = Field(False, description="Kiểm tra thứ tự bảng chữ cái ABC (đối với APA)")
     check_numbering_order: bool = Field(True, description="Kiểm tra số thứ tự liên tục (đối với IEEE)")
+    check_first_appearance_order: bool = Field(False, description="Kiểm tra thứ tự xuất hiện lần đầu trong thân bài (đối với IEEE)")
     hanging_indent_cm: float = Field(1.0, ge=0, le=10, description="Thụt đầu dòng treo ở danh mục tham khảo")
 
     @field_validator("in_text_pattern")
@@ -122,6 +160,8 @@ class InspectionRuleConfig(_StrictRuleModel):
     faculty: str = Field("", description="Khoa/Trường/Bộ môn áp dụng")
     paper_size: Literal["A4", "LETTER"] = Field("A4", description="Khổ giấy quy chuẩn")
     orientation: Literal["PORTRAIT", "LANDSCAPE"] = Field("PORTRAIT", description="PORTRAIT | LANDSCAPE")
+    require_chapter_new_page: bool = Field(False, description="Mỗi chương (Heading 1) bắt đầu trang mới")
+    require_page_numbering: bool = Field(False, description="Kiểm tra đánh số trang trong Header/Footer")
     page_margin: MarginRule = Field(default_factory=MarginRule)
     body_text: TypographyRule = Field(default_factory=TypographyRule)
     headings: List[HeadingLevelRule] = Field(default_factory=list, min_length=1)

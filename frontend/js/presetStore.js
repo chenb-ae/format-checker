@@ -6,11 +6,44 @@ const STORAGE_KEYS = {
     UI_SETTINGS: "ui_settings"
 };
 
+const DEFAULT_UI_SETTINGS = { theme: "system", activeCategoryFilter: "ALL", lang: "vi" };
+const LEGACY_APA_PATTERN = "\\((?:[A-ZÀ-Ỹa-zà-ỹ\\s&]+,\\s*\\d{4}[a-z]?(?:;\\s*)?)+\\)";
+const SAFE_APA_PATTERN = "\\((?:[A-ZÀ-Ỹa-zà-ỹ\\s&]+,\\s*\\d{4}[a-z]?(?:;\\s*[A-ZÀ-Ỹa-zà-ỹ\\s&]+,\\s*\\d{4}[a-z]?)*)\\)";
+
+function isPlainObject(val) {
+    return Boolean(val) && typeof val === "object" && !Array.isArray(val);
+}
+
+function normalizeCustomPreset(preset) {
+    if (!isPlainObject(preset) || typeof preset.id !== "string" || !preset.id.trim()) {
+        return null;
+    }
+    // upgrade legacy APA regex from older localStorage records so backend regex guard accepts them
+    if (isPlainObject(preset.citation) && preset.citation.in_text_pattern === LEGACY_APA_PATTERN) {
+        return {
+            ...preset,
+            citation: {
+                ...preset.citation,
+                in_text_pattern: SAFE_APA_PATTERN
+            }
+        };
+    }
+    return preset;
+}
+
 class PresetStore {
+    generateCustomPresetId() {
+        const suffix = Math.random().toString(36).slice(2, 6);
+        return `custom_${Date.now()}_${suffix}`;
+    }
+
     getCustomPresets() {
         try {
             const raw = localStorage.getItem(STORAGE_KEYS.CUSTOM_PRESETS) || localStorage.getItem("ctu_custom_presets");
-            return raw ? JSON.parse(raw) : [];
+            if (!raw) return [];
+            const parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed)) return [];
+            return parsed.map(normalizeCustomPreset).filter(Boolean);
         } catch (e) {
             console.error("Failed to read custom presets from localStorage:", e);
             return [];
@@ -18,16 +51,18 @@ class PresetStore {
     }
 
     saveCustomPreset(preset) {
+        if (!isPlainObject(preset)) return null;
         if (!preset.id) {
-            preset.id = `custom_${Date.now()}`;
+            preset.id = this.generateCustomPresetId();
         }
+        const normalized = normalizeCustomPreset(preset) || preset;
         const presets = this.getCustomPresets();
-        const existingIdx = presets.findIndex((p) => p.id === preset.id);
+        const existingIdx = presets.findIndex((p) => p.id === normalized.id);
 
         if (existingIdx >= 0) {
-            presets[existingIdx] = preset;
+            presets[existingIdx] = normalized;
         } else {
-            presets.push(preset);
+            presets.push(normalized);
         }
 
         try {
@@ -35,7 +70,7 @@ class PresetStore {
         } catch (e) {
             console.error("Failed to save custom preset to localStorage:", e);
         }
-        return preset;
+        return normalized;
     }
 
     deleteCustomPreset(presetId) {
@@ -52,23 +87,35 @@ class PresetStore {
     }
 
     getActivePresetId() {
-        return localStorage.getItem(STORAGE_KEYS.ACTIVE_PRESET_ID) || localStorage.getItem("ctu_active_preset_id") || "ctu_cict";
+        try {
+            const val = localStorage.getItem(STORAGE_KEYS.ACTIVE_PRESET_ID) || localStorage.getItem("ctu_active_preset_id");
+            return (typeof val === "string" && val.trim()) ? val : "ctu_cict";
+        } catch (e) {
+            return "ctu_cict";
+        }
     }
 
     setActivePresetId(presetId) {
-        localStorage.setItem(STORAGE_KEYS.ACTIVE_PRESET_ID, presetId);
+        try {
+            localStorage.setItem(STORAGE_KEYS.ACTIVE_PRESET_ID, presetId);
+        } catch (e) {
+            console.error("Failed to save active preset id:", e);
+        }
     }
 
     getUISettings() {
         try {
             const raw = localStorage.getItem(STORAGE_KEYS.UI_SETTINGS) || localStorage.getItem("ctu_ui_settings");
-            return raw ? JSON.parse(raw) : { theme: "system", activeCategoryFilter: "ALL", lang: "vi" };
+            if (!raw) return { ...DEFAULT_UI_SETTINGS };
+            const parsed = JSON.parse(raw);
+            return isPlainObject(parsed) ? { ...DEFAULT_UI_SETTINGS, ...parsed } : { ...DEFAULT_UI_SETTINGS };
         } catch (e) {
-            return { theme: "system", activeCategoryFilter: "ALL", lang: "vi" };
+            return { ...DEFAULT_UI_SETTINGS };
         }
     }
 
     saveUISettings(settings) {
+        if (!isPlainObject(settings)) return;
         try {
             const current = this.getUISettings();
             const updated = { ...current, ...settings };

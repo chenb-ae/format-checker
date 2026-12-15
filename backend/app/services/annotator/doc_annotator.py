@@ -97,7 +97,8 @@ class DocAnnotator:
         if exclude_categories:
             issues = [iss for iss in issues if iss.category not in exclude_categories]
 
-        if not issues or not doc.paragraphs:
+        paragraphs = doc.paragraphs
+        if not issues or not paragraphs:
             return doc
 
         if not hasattr(doc, "add_comment"):
@@ -120,7 +121,7 @@ class DocAnnotator:
         first_non_empty_idx: int = 1
         last_non_empty_idx: int = 1
         found_first = False
-        for idx, p in enumerate(doc.paragraphs, start=1):
+        for idx, p in enumerate(paragraphs, start=1):
             vis_txt = get_visible_text(p._p).strip()
             if not vis_txt:
                 continue
@@ -154,23 +155,24 @@ class DocAnnotator:
                 anchored_groups[key] = (target_p, [])
             anchored_groups[key][1].append(iss)
 
-        total_p = len(doc.paragraphs)
-        total_tbl = len(doc.tables)
+        tables = doc.tables
+        total_p = len(paragraphs)
+        total_tbl = len(tables)
 
         for iss in issues:
             loc = iss.location
             if loc and loc.paragraph_index and 1 <= loc.paragraph_index <= total_p:
-                add_anchor_issue(doc.paragraphs[loc.paragraph_index - 1], iss)
+                add_anchor_issue(paragraphs[loc.paragraph_index - 1], iss)
             elif loc and loc.table_index and 1 <= loc.table_index <= total_tbl:
-                tbl_p = cls._find_first_table_paragraph(doc.tables[loc.table_index - 1])
-                add_anchor_issue(tbl_p or doc.paragraphs[safe_first_idx - 1], iss)
+                tbl_p = cls._find_first_table_paragraph(tables[loc.table_index - 1])
+                add_anchor_issue(tbl_p or paragraphs[safe_first_idx - 1], iss)
             elif loc and loc.section_index:
                 anchor_idx = section_anchor_p.get(loc.section_index, safe_first_idx)
-                add_anchor_issue(doc.paragraphs[anchor_idx - 1], iss)
+                add_anchor_issue(paragraphs[anchor_idx - 1], iss)
             else:
                 # anchor document-wide warnings (e.g. missing bibliography) outside cover/TOC
                 anchor_idx = safe_last_idx if iss.code == "BIBLIOGRAPHY_SECTION_MISSING" else safe_first_idx
-                add_anchor_issue(doc.paragraphs[anchor_idx - 1], iss)
+                add_anchor_issue(paragraphs[anchor_idx - 1], iss)
 
         # highlight runs and attach comments
         for _, (target_p, p_issues) in anchored_groups.items():

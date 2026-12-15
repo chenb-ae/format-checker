@@ -1,6 +1,7 @@
 // API client for the FastAPI backend
 
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const DEFAULT_FETCH_TIMEOUT_MS = 60000;
 
 function getApiBaseUrl() {
     const isHttpsPage = typeof window !== "undefined" && window.location && window.location.protocol === "https:";
@@ -51,25 +52,80 @@ async function ensureUploadableBlob(fileOrBlob) {
     return fileOrBlob;
 }
 
-// CORS-safe fetch with mobile network error hints
+// CORS-safe fetch with deadline timeout and mobile network error hints
 async function safeFetch(url, options = {}) {
+    const {
+        timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
+        signal: callerSignal = null,
+        ...fetchOptions
+    } = options;
+
+    let signal = callerSignal;
+    let fallbackTimer = null;
+    let fallbackTimedOut = false;
+    let fallbackController = null;
+    let onCallerAbort = null;
+
+    if (typeof timeoutMs === "number" && timeoutMs > 0) {
+        if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" && (!callerSignal || typeof AbortSignal.any === "function")) {
+            const timeoutSignal = AbortSignal.timeout(timeoutMs);
+            signal = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;
+        } else if (typeof AbortController !== "undefined") {
+            fallbackController = new AbortController();
+            if (callerSignal) {
+                if (callerSignal.aborted) {
+                    fallbackController.abort(callerSignal.reason);
+                } else {
+                    onCallerAbort = () => fallbackController.abort(callerSignal.reason);
+                    callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+                }
+            }
+            fallbackTimer = setTimeout(() => {
+                fallbackTimedOut = true;
+                fallbackController.abort();
+            }, timeoutMs);
+            signal = fallbackController.signal;
+        }
+    }
+
     try {
-        return await fetch(url, {
+        const init = {
             mode: "cors",
             credentials: "omit",
-            ...options
-        });
+            ...fetchOptions
+        };
+        if (signal) init.signal = signal;
+        return await fetch(url, init);
     } catch (err) {
         const isEn = window.i18n && window.i18n.getLanguage() === "en";
+        const isTimeout = fallbackTimedOut || (err && err.name === "TimeoutError");
+        if (isTimeout) {
+            const secs = Math.max(1, Math.round(timeoutMs / 1000));
+            throw new Error(
+                isEn
+                    ? `Request timed out after ${secs}s. Please check your connection or try again.`
+                    : `Yêu cầu quá thời gian chờ (${secs} giây). Máy chủ có thể đang khởi động lại hoặc mạng chậm, vui lòng thử lại.`,
+                { cause: err }
+            );
+        }
+        if ((err && err.name === "AbortError") || (callerSignal && callerSignal.aborted)) {
+            throw err;
+        }
         const msg = (err && err.message) ? err.message : String(err);
         if (/failed to fetch|load failed|networkerror/i.test(msg)) {
             throw new Error(
                 isEn
                     ? "Could not connect to the server (Failed to fetch). On mobile, please ensure the .docx file is downloaded locally on your device and check your network connection, then try again."
-                    : "Không thể kết nối tới máy chủ (Failed to fetch). Nếu dùng điện thoại, vui lòng tải file .docx về bộ nhớ máy trước khi chọn và kiểm tra kết nối mạng rồi thử lại."
+                    : "Không thể kết nối tới máy chủ (Failed to fetch). Nếu dùng điện thoại, vui lòng tải file .docx về bộ nhớ máy trước khi chọn và kiểm tra kết nối mạng rồi thử lại.",
+                { cause: err }
             );
         }
         throw err;
+    } finally {
+        if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+        if (callerSignal && onCallerAbort) {
+            callerSignal.removeEventListener("abort", onCallerAbort);
+        }
     }
 }
 
@@ -189,16 +245,16 @@ class ApiService {
         return { blob, filename };
     }
 
-    async verifyDocumentCitations(file, fileNameOverride = null) {
+    async verifyDocumentCitations(file, fileNameOverride = null, signal = null) {
         const safeBlob = await ensureUploadableBlob(file);
         const uploadName = fileNameOverride || (file && file.name) || "document.docx";
         const formData = new FormData();
         formData.append("file", safeBlob, uploadName);
 
-        const response = await safeFetch(`${this.baseUrl}/citations/verify-document`, {
-            method: "POST",
-            body: formData
-        });
+        const fetchOpts = { method: "POST", body: formData };
+        if (signal) fetchOpts.signal = signal;
+
+        const response = await safeFetch(`${this.baseUrl}/citations/verify-document`, fetchOpts);
         await assertOk(response);
         return await response.json();
     }

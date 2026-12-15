@@ -42,6 +42,8 @@ class PresetService:
                 "faculty": p.faculty,
                 "paper_size": p.paper_size,
                 "orientation": p.orientation,
+                "require_chapter_new_page": p.require_chapter_new_page,
+                "require_page_numbering": p.require_page_numbering,
                 "citation_style": p.citation.style,
                 "page_margin": p.page_margin.model_dump(),
                 "body_text": p.body_text.model_dump(),

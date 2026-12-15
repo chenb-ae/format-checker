@@ -1,5 +1,44 @@
 // inspection history screen and storage badge management
 
+let historyOpenEpoch = 0;
+
+async function openHistoryRecord(itemId, source = "history") {
+    if (!window.inspectionDB) return;
+    const epoch = ++historyOpenEpoch;
+    const isEn = window.i18n && window.i18n.getLanguage() === "en";
+    try {
+        const fullRecord = await window.inspectionDB.getInspection(itemId);
+        if (epoch !== historyOpenEpoch) return;
+        if (!fullRecord) {
+            alert(isEn
+                ? "This history record was already deleted."
+                : "Bản ghi lịch sử này đã bị xóa.");
+            await updateHistoryCountBadge();
+            if (source === "history") {
+                renderHistoryScreen();
+            }
+            return;
+        }
+        if (typeof cancelPendingCitationVerification === "function") cancelPendingCitationVerification();
+        citationVerificationCache = fullRecord.citationVerification || null;
+        if (citationVerificationCache && fullRecord.report && fullRecord.checkCitation !== false && typeof mergeCitationVerificationIssues === "function") {
+            mergeCitationVerificationIssues(fullRecord.report, citationVerificationCache);
+        }
+        currentInspection = fullRecord;
+        displayInspectionResults(fullRecord, { resetView: true });
+    } catch (e) {
+        console.error("Failed to open history record:", e);
+    }
+}
+
+function syncClearHistoryButtons(count) {
+    const isEmpty = !count;
+    ["btnHistoryClearAll", "drawerBtnClearHistory"].forEach((id) => {
+        const btn = document.getElementById(id);
+        if (btn) btn.disabled = isEmpty;
+    });
+}
+
 async function renderHistoryScreen() {
     const container = document.getElementById("historyPageListContainer");
     const countText = document.getElementById("historyTotalCountText");
@@ -18,6 +57,7 @@ async function renderHistoryScreen() {
         }
 
         const items = await window.inspectionDB.getAllSummaries();
+        syncClearHistoryButtons(items.length);
         if (countText) {
             countText.textContent = isEn ? `${items.length} documents` : `${items.length} tài liệu`;
         }
@@ -45,24 +85,31 @@ async function renderHistoryScreen() {
             const card = document.createElement("div");
             card.className = "history-item-card bg-white dark:bg-[#141417] p-4 rounded-xl border border-slate-200 dark:border-[#242429] flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-slate-300 dark:hover:border-[#3F3F46] transition shadow-xs";
 
-            const dateStr = new Date(item.createdAt).toLocaleString("vi-VN");
+            const dateStr = new Date(item.createdAt).toLocaleString(isEn ? "en-US" : "vi-VN");
+            const resolvedPreset = resolvePresetDisplayName(item.presetId);
+            const presetLbl = (resolvedPreset && resolvedPreset !== item.presetId)
+                ? resolvedPreset
+                : (item.presetName || resolvedPreset);
             const statusBadge = item.passed
-                ? `<span class="px-2.5 py-1 rounded-md text-xs font-semibold badge-soft-success">${isEn ? "PASSED" : "ĐẠT CHUẨN"}</span>`
-                : `<span class="px-2.5 py-1 rounded-md text-xs font-semibold badge-soft-error">${item.totalErrors} ${isEn ? "errors" : "lỗi"}</span>`;
+                ? `<span class="px-2.5 py-1 rounded-md text-xs font-semibold badge-soft-success shrink-0">${isEn ? "PASSED" : "ĐẠT CHUẨN"}</span>`
+                : `<span class="px-2.5 py-1 rounded-md text-xs font-semibold badge-soft-error shrink-0">${item.totalErrors} ${isEn ? (item.totalErrors === 1 ? "error" : "errors") : "lỗi"}</span>`;
+            const warningBadge = item.totalWarnings > 0
+                ? `<span class="px-2.5 py-1 rounded-md text-xs font-semibold badge-soft-warning shrink-0">${item.totalWarnings} ${isEn ? (item.totalWarnings === 1 ? "warning" : "warnings") : "cảnh báo"}</span>`
+                : "";
 
             card.innerHTML = `
                 <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-2.5 mb-1.5">
+                    <div class="flex flex-wrap items-center gap-2 mb-1.5">
                         <svg class="icon w-5 h-5 text-link" aria-hidden="true"><use href="/assets/icons.svg?v=20#i-file"/></svg>
                         <h4 class="font-bold text-sm text-heading truncate" title="${escapeHtml(item.fileName)}">${escapeHtml(item.fileName)}</h4>
-                        ${statusBadge}
+                        ${statusBadge}${warningBadge}
                     </div>
                     <div class="text-xs text-subtle flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span>${dateStr}</span>
                         <span>•</span>
                         <span>${formatFileSize(item.fileSize)}</span>
                         <span>•</span>
-                        <span class="text-muted font-medium">${escapeHtml(resolvePresetDisplayName(item.presetId))}</span>
+                        <span class="text-muted font-medium">${escapeHtml(presetLbl)}</span>
                     </div>
                 </div>
                 <div class="flex items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-theme">
@@ -81,13 +128,8 @@ async function renderHistoryScreen() {
                 </div>
             `;
 
-            card.querySelector(".btn-review").addEventListener("click", async () => {
-                const fullRecord = await window.inspectionDB.getInspection(item.id);
-                if (fullRecord) {
-                    citationVerificationCache = null;
-                    currentInspection = fullRecord;
-                    displayInspectionResults(fullRecord);
-                }
+            card.querySelector(".btn-review").addEventListener("click", () => {
+                openHistoryRecord(item.id, "history");
             });
 
             card.querySelector(".btn-download-original").addEventListener("click", async () => {
@@ -96,13 +138,19 @@ async function renderHistoryScreen() {
                     triggerFileDownload(fullRecord.originalBlob, fullRecord.fileName);
                 } else {
                     alert(isEn ? "Original file not found in storage." : "Không tìm thấy dữ liệu file gốc trong bộ nhớ.");
+                    if (!fullRecord) {
+                        await updateHistoryCountBadge();
+                        renderHistoryScreen();
+                    }
                 }
             });
 
             card.querySelector(".btn-delete").addEventListener("click", async () => {
                 if (confirm(`${isEn ? "Delete record for" : "Xóa lịch sử bài"} '${item.fileName}'?`)) {
+                    historyOpenEpoch += 1;
                     await window.inspectionDB.deleteInspection(item.id);
                     if (currentInspection && currentInspection.id === item.id) {
+                        if (typeof cancelPendingCitationVerification === "function") cancelPendingCitationVerification();
                         citationVerificationCache = null;
                         currentInspection = {
                             id: null,
@@ -132,7 +180,9 @@ async function handleClearAllHistory() {
     if (!confirm(msg)) return;
 
     if (window.inspectionDB) {
+        historyOpenEpoch += 1;
         await window.inspectionDB.clearAll();
+        if (typeof cancelPendingCitationVerification === "function") cancelPendingCitationVerification();
         citationVerificationCache = null;
         currentInspection = {
             id: null,
@@ -172,10 +222,16 @@ function renderWelcomeRecentSection(summaries) {
         const rowBtn = document.createElement("button");
         rowBtn.type = "button";
         rowBtn.className = "recent-doc-btn";
-        const presetLbl = item.presetName || resolvePresetDisplayName(item.presetId);
+        const resolvedPreset = resolvePresetDisplayName(item.presetId);
+        const presetLbl = (resolvedPreset && resolvedPreset !== item.presetId)
+            ? resolvedPreset
+            : (item.presetName || resolvedPreset);
         const statusHtml = item.passed
             ? `<span class="px-2 py-0.5 rounded text-[10px] font-semibold badge-soft-success shrink-0">${isEn ? "PASSED" : "ĐẠT CHUẨN"}</span>`
-            : `<span class="px-2 py-0.5 rounded text-[10px] font-semibold badge-soft-error shrink-0">${item.totalErrors} ${isEn ? "errors" : "lỗi"}</span>`;
+            : `<span class="px-2 py-0.5 rounded text-[10px] font-semibold badge-soft-error shrink-0">${item.totalErrors} ${isEn ? (item.totalErrors === 1 ? "error" : "errors") : "lỗi"}</span>`;
+        const warnHtml = item.totalWarnings > 0
+            ? `<span class="px-2 py-0.5 rounded text-[10px] font-semibold badge-soft-warning shrink-0">${item.totalWarnings} ${isEn ? (item.totalWarnings === 1 ? "warning" : "warnings") : "cảnh báo"}</span>`
+            : "";
 
         rowBtn.innerHTML = `
             <div class="min-w-0 flex items-center gap-2.5">
@@ -185,16 +241,10 @@ function renderWelcomeRecentSection(summaries) {
                     <div class="text-[11px] text-subtle truncate">${escapeHtml(presetLbl)} • ${formatFileSize(item.fileSize)}</div>
                 </div>
             </div>
-            ${statusHtml}
+            <div class="flex items-center gap-1.5 shrink-0">${statusHtml}${warnHtml}</div>
         `;
-        rowBtn.addEventListener("click", async () => {
-            if (!window.inspectionDB) return;
-            const fullRecord = await window.inspectionDB.getInspection(item.id);
-            if (fullRecord) {
-                citationVerificationCache = null;
-                currentInspection = fullRecord;
-                displayInspectionResults(fullRecord);
-            }
+        rowBtn.addEventListener("click", () => {
+            openHistoryRecord(item.id, "welcome");
         });
         recentList.appendChild(rowBtn);
     });
@@ -207,6 +257,7 @@ async function updateHistoryCountBadge() {
     try {
         const summaries = await window.inspectionDB.getAllSummaries();
         const count = summaries.length;
+        syncClearHistoryButtons(count);
         const navBadge = document.getElementById("navHistoryBadge");
         if (navBadge) {
             navBadge.textContent = count;
