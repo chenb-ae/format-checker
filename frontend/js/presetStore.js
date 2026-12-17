@@ -2,6 +2,7 @@
 
 const STORAGE_KEYS = {
     CUSTOM_PRESETS: "custom_presets",
+    SERVER_PRESETS_CACHE: "server_presets_cache",
     ACTIVE_PRESET_ID: "active_preset_id",
     UI_SETTINGS: "ui_settings"
 };
@@ -31,7 +32,41 @@ function normalizeCustomPreset(preset) {
     return preset;
 }
 
+function isValidServerPreset(preset) {
+    return (
+        isPlainObject(preset)
+        && typeof preset.id === "string"
+        && Boolean(preset.id.trim())
+        && typeof preset.name === "string"
+        && isPlainObject(preset.page_margin)
+        && isPlainObject(preset.body_text)
+    );
+}
+
 class PresetStore {
+    getCachedServerPresets() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEYS.SERVER_PRESETS_CACHE);
+            if (!raw) return [];
+            const parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed)) return [];
+            return parsed.filter(isValidServerPreset);
+        } catch (e) {
+            return [];
+        }
+    }
+
+    saveCachedServerPresets(presets) {
+        if (!Array.isArray(presets)) return;
+        const valid = presets.filter(isValidServerPreset);
+        if (valid.length === 0) return;
+        try {
+            localStorage.setItem(STORAGE_KEYS.SERVER_PRESETS_CACHE, JSON.stringify(valid));
+        } catch (e) {
+            console.error("Failed to cache server presets in localStorage:", e);
+        }
+    }
+
     generateCustomPresetId() {
         const suffix = Math.random().toString(36).slice(2, 6);
         return `custom_${Date.now()}_${suffix}`;

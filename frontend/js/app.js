@@ -13,6 +13,8 @@ let currentInspection = {
 let activeCategoryFilter = "ALL";
 let activeSeverityFilter = "ALL";
 let serverPresets = [];
+let serverPresetsLoadState = "idle"; // idle | loading | loaded | error
+let serverPresetsLoadPromise = null;
 let citationVerificationCache = null;
 let activeHeadingNumbering = {
     mode: "preserve",
@@ -29,6 +31,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     initTheme();
     setupSystemThemeListener();
+
+    // hydrate cached server presets synchronously for 0ms UI before background refresh
+    if (window.presetStore && typeof window.presetStore.getCachedServerPresets === "function") {
+        serverPresets = window.presetStore.getCachedServerPresets();
+    }
 
     // bind UI controls immediately so controls work before backend presets finish loading
     setupEventListeners();
@@ -89,25 +96,57 @@ function resolvePresetRequestParams(presetId) {
     };
 }
 
-// fetch server presets and drop stale active preset IDs from localStorage
-async function loadServerPresets() {
-    try {
-        serverPresets = await window.apiService.fetchPresets();
-    } catch (e) {
-        console.error("Failed to fetch server presets:", e);
-        serverPresets = [];
+// fetch server presets, cache in localStorage, and refresh open preset modal
+async function loadServerPresets({ force = false } = {}) {
+    if (serverPresetsLoadPromise && !force) {
+        return serverPresetsLoadPromise;
     }
 
-    if (window.presetStore && serverPresets.length > 0) {
-        const activeId = window.presetStore.getActivePresetId();
-        const isServer = serverPresets.some((p) => p.id === activeId);
-        const isCustom = Boolean(window.presetStore.getCustomPreset(activeId));
-        if (!isServer && !isCustom) {
-            window.presetStore.setActivePresetId(serverPresets[0].id || "ctu_cict");
+    serverPresetsLoadState = "loading";
+    if (serverPresets.length === 0 && typeof refreshOpenPresetModalAfterServerLoad === "function") {
+        refreshOpenPresetModalAfterServerLoad();
+    }
+
+    const request = (async () => {
+        try {
+            const fetched = await window.apiService.fetchPresets();
+            if (Array.isArray(fetched) && fetched.length > 0) {
+                serverPresets = fetched;
+                if (window.presetStore && typeof window.presetStore.saveCachedServerPresets === "function") {
+                    window.presetStore.saveCachedServerPresets(fetched);
+                }
+                serverPresetsLoadState = "loaded";
+            } else {
+                serverPresetsLoadState = serverPresets.length > 0 ? "loaded" : "error";
+            }
+        } catch (e) {
+            console.error("Failed to fetch server presets:", e);
+            // keep cached serverPresets intact when background refresh fails
+            serverPresetsLoadState = "error";
+        } finally {
+            if (serverPresetsLoadPromise === request) {
+                serverPresetsLoadPromise = null;
+            }
         }
-    }
 
-    renderStagingPresetPicker();
+        if (window.presetStore && serverPresets.length > 0) {
+            const activeId = window.presetStore.getActivePresetId();
+            const isServer = serverPresets.some((p) => p.id === activeId);
+            const isCustom = Boolean(window.presetStore.getCustomPreset(activeId));
+            if (!isServer && !isCustom) {
+                window.presetStore.setActivePresetId(serverPresets[0].id || "ctu_cict");
+            }
+        }
+
+        updatePresetLabel();
+        renderStagingPresetPicker();
+        if (typeof refreshOpenPresetModalAfterServerLoad === "function") {
+            refreshOpenPresetModalAfterServerLoad();
+        }
+    })();
+
+    serverPresetsLoadPromise = request;
+    return request;
 }
 
 function updatePresetLabel() {

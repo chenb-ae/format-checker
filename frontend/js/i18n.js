@@ -306,6 +306,9 @@ const translations = {
         historyStorageLabel: "Dung lượng đã chiếm:",
         btnClearAllHistory: "Xóa tất cả lịch sử",
         btnClose: "Đóng",
+        presetLoadingServer: "Đang tải quy chuẩn từ máy chủ...",
+        presetLoadFailed: "Không thể tải quy chuẩn từ máy chủ. Máy chủ có thể đang khởi động, vui lòng thử lại.",
+        btnRetry: "Thử lại",
 
         // preset editor fields
         cpNameLabel: "Tên quy chuẩn:",
@@ -575,6 +578,9 @@ const translations = {
         historyStorageLabel: "Storage used:",
         btnClearAllHistory: "Clear All History",
         btnClose: "Close",
+        presetLoadingServer: "Loading presets from server...",
+        presetLoadFailed: "Could not load presets from server. The server may be waking up, please try again.",
+        btnRetry: "Retry",
 
         // preset editor fields
         cpNameLabel: "Preset Name:",

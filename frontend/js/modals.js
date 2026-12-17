@@ -512,6 +512,14 @@ function renderPresetPreview(presetId, opts = {}) {
         delBtn.classList.toggle("hidden", !isCustom);
     }
 
+    const editBtn = document.getElementById("btnEditSelectedPreset");
+    if (editBtn) {
+        const cannotEdit = !preset && !isCustom;
+        editBtn.disabled = cannotEdit;
+        editBtn.classList.toggle("opacity-50", cannotEdit);
+        editBtn.classList.toggle("cursor-not-allowed", cannotEdit);
+    }
+
     const editLabel = document.getElementById("btnEditSelectedPresetLabel");
     if (editLabel) {
         const key = isCustom ? "btnEditPreset" : "btnCustomizePreset";
@@ -536,7 +544,48 @@ function renderPresetPreview(presetId, opts = {}) {
         descEl.classList.toggle("hidden", !(preset && preset.description));
     }
 
+    if (!preset) {
+        renderPresetUnavailableState();
+        return;
+    }
+
     renderPresetPreviewFromData(preset, { hideSummaryCards: false });
+}
+
+function renderPresetUnavailableState() {
+    const detailsEl = document.getElementById("presetPreviewDetails");
+    if (!detailsEl) return;
+
+    const t = (key, fb) => (window.i18n ? window.i18n.t(key, fb) : fb);
+    const loadState = typeof serverPresetsLoadState === "string" ? serverPresetsLoadState : "loading";
+
+    if (loadState === "error") {
+        const msg = t("presetLoadFailed", "Không thể tải quy chuẩn từ máy chủ. Máy chủ có thể đang khởi động, vui lòng thử lại.");
+        const retryLabel = t("btnRetry", "Thử lại");
+        detailsEl.innerHTML = `
+            <div class="card-subtle rounded-lg p-5 flex flex-col items-center justify-center gap-2.5 text-center">
+                <p class="text-xs text-muted">${escapeHtml(msg)}</p>
+                <button type="button" id="btnRetryLoadPresets" class="btn">${escapeHtml(retryLabel)}</button>
+            </div>
+        `;
+        const retryBtn = document.getElementById("btnRetryLoadPresets");
+        if (retryBtn) {
+            retryBtn.addEventListener("click", () => {
+                if (typeof loadServerPresets === "function") {
+                    loadServerPresets({ force: true });
+                }
+            });
+        }
+        return;
+    }
+
+    const loadingMsg = t("presetLoadingServer", "Đang tải quy chuẩn từ máy chủ...");
+    detailsEl.innerHTML = `
+        <div class="card-subtle rounded-lg p-5 flex flex-col items-center justify-center gap-2.5 text-center">
+            <div class="w-5 h-5 rounded-full animate-spin" style="border: 2px solid var(--ctu-blue); border-top-color: transparent;" aria-hidden="true"></div>
+            <p class="text-xs text-muted">${escapeHtml(loadingMsg)}</p>
+        </div>
+    `;
 }
 
 function syncPresetModalChrome() {
@@ -1010,21 +1059,9 @@ function refreshPresetModalLanguage() {
     }
 }
 
-function openPresetModal(initialPresetId = null, opts = {}) {
-    const modal = document.getElementById("presetModal");
+function populatePresetModalSelect(preferredId = null) {
     const select = document.getElementById("presetModalSelect");
-    if (!modal || !select) return;
-
-    presetModalMode = "view";
-    editingSourcePreset = null;
-    clearPresetEditError();
-    ["cpMarginsDetails", "cpBodyDetails", "cpHeadingsDetails", "cpCitationDetails"].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.open = true;
-    });
-    const capDetails = document.getElementById("cpCaptionDetails");
-    if (capDetails) capDetails.open = false;
-    syncPresetModalChrome();
+    if (!select) return null;
 
     const t = (key, fb) => (window.i18n ? window.i18n.t(key, fb) : fb);
     const activePresetId = window.presetStore ? window.presetStore.getActivePresetId() : "ctu_cict";
@@ -1058,12 +1095,48 @@ function openPresetModal(initialPresetId = null, opts = {}) {
         select.appendChild(customGroup);
     }
 
-    const candidateId = initialPresetId || activePresetId;
+    const candidateId = preferredId || activePresetId;
     const hasCandidate = Array.from(select.options).some((opt) => opt.value === candidateId);
     const selectedId = hasCandidate
         ? candidateId
         : (select.options[0] ? select.options[0].value : activePresetId);
     select.value = selectedId;
+    return selectedId;
+}
+
+function refreshOpenPresetModalAfterServerLoad() {
+    const modal = document.getElementById("presetModal");
+    if (!modal || !modal.open || presetModalMode !== "view") return;
+
+    const select = document.getElementById("presetModalSelect");
+    const currentId = (select && select.value) || previewedPresetId;
+    const selectedId = populatePresetModalSelect(currentId);
+    if (selectedId) {
+        renderPresetPreview(selectedId);
+    }
+}
+
+function openPresetModal(initialPresetId = null, opts = {}) {
+    const modal = document.getElementById("presetModal");
+    const select = document.getElementById("presetModalSelect");
+    if (!modal || !select) return;
+
+    presetModalMode = "view";
+    editingSourcePreset = null;
+    clearPresetEditError();
+    ["cpMarginsDetails", "cpBodyDetails", "cpHeadingsDetails", "cpCitationDetails"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.open = true;
+    });
+    const capDetails = document.getElementById("cpCaptionDetails");
+    if (capDetails) capDetails.open = false;
+    syncPresetModalChrome();
+
+    const selectedId = populatePresetModalSelect(initialPresetId);
+    if (serverPresets.length === 0 && typeof loadServerPresets === "function") {
+        // retry when initial fetch failed or reuse the in-flight request while cold-starting
+        loadServerPresets();
+    }
 
     renderPresetPreview(selectedId, opts);
     if (!modal.open) modal.showModal();
