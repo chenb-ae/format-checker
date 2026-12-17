@@ -1,10 +1,13 @@
 import re
-from typing import List, Optional
+from typing import Iterator, List, Optional, Tuple
 from docx import Document
 from backend.app.schemas.rule_schema import InspectionRuleConfig
 from backend.app.models.report_models import IssueItem, LocationInfo
 from backend.app.services.docx_parser.structure_extractor import StructureExtractor, DocumentStructure
 from backend.app.services.docx_parser.style_extractor import (
+    MATH_AND_SYMBOL_FONTS,
+    MONOSPACE_FONTS,
+    PRESERVED_RUN_FONTS,
     get_effective_font_name,
     get_effective_font_size,
     get_effective_alignment,
@@ -13,9 +16,14 @@ from backend.app.services.docx_parser.style_extractor import (
     get_effective_spacing_after,
     get_effective_first_line_indent,
     get_visible_text,
+    is_appendix_heading,
+    is_bibliography_heading,
+    is_code_paragraph,
+    is_standalone_math_paragraph,
     is_toc_or_index_entry,
     safe_style_name
 )
+
 
 class TypographyInspector:
     @staticmethod
@@ -31,17 +39,34 @@ class TypographyInspector:
         return False
 
     @staticmethod
-    def is_special_paragraph(p_text: str, in_bibliography: bool, p=None) -> bool:
-        """true for non-body paragraphs (headings, captions, TOC, images, bibliography)"""
+    def is_centered_equation(p, text_strip: str) -> bool:
+        """true for legacy plain-text centered equations containing '='"""
+        return (
+            get_effective_alignment(p) == "CENTER"
+            and "=" in text_strip
+            and len(text_strip) < 120
+        )
+
+    @classmethod
+    def is_special_paragraph(cls, p_text: str, in_bibliography: bool, p=None, doc=None) -> bool:
+        """true for non-body paragraphs (headings, captions, TOC, images, math, code, bibliography)"""
         if in_bibliography:
             return True
-            
+
         if p is not None:
             style_name = safe_style_name(p, "").lower()
             if any(k in style_name for k in ["heading", "title", "subtitle", "caption", "toc", "table of figures", "list of", "header", "footer"]):
                 return True
 
         text_strip = p_text.strip()
+
+        # display math and code blocks before length/text heuristics
+        if p is not None and hasattr(p, "_p"):
+            if is_standalone_math_paragraph(p, text_strip):
+                return True
+            if is_code_paragraph(p, doc):
+                return True
+
         if not text_strip or len(text_strip) < 20:
             return True
 
@@ -69,14 +94,12 @@ class TypographyInspector:
         return False
 
     @classmethod
-    def inspect(
+    def iter_body_paragraphs(
         cls,
         doc: Document,
-        config: InspectionRuleConfig,
-        doc_struct: Optional[DocumentStructure] = None
-    ) -> List[IssueItem]:
-        issues: List[IssueItem] = []
-        rule = config.body_text
+        doc_struct: Optional[DocumentStructure] = None,
+    ) -> Iterator[Tuple[int, object, str]]:
+        """yield (1-based index, paragraph, visible text) for body paragraphs eligible for typography check or sync"""
         in_bibliography = False
         if doc_struct is not None:
             cover_set = set(doc_struct.cover_page_paragraphs)
@@ -84,13 +107,9 @@ class TypographyInspector:
         else:
             _, cover_set = StructureExtractor.detect_sections_and_cover(doc)
             unassigned_p_set = set()
-        strip_prefix_pattern = re.compile(
-            r"^((?:CHƯƠNG|CHAPTER|PHẦN|PART|SECTION)\s+(?:[IVXLCDM]+|\d+)\s*[:\.\-–—]?|\d+(\.\d+)*\s*[:\.\-–—]?)\s*",
-            re.IGNORECASE
-        )
 
         for idx, p in enumerate(doc.paragraphs, start=1):
-            if idx in cover_set or idx in unassigned_p_set:
+            if idx in cover_set:
                 continue
 
             text_strip = get_visible_text(p._p).strip()
@@ -100,29 +119,41 @@ class TypographyInspector:
             if is_toc_or_index_entry(p, text_strip):
                 continue
 
-            clean_bib = strip_prefix_pattern.sub("", text_strip).strip()
-            if re.match(r"^(TÀI\s+LIỆU\s+THAM\s+KHẢO|REFERENCES|BIBLIOGRAPHY)\b", clean_bib, re.IGNORECASE):
+            # toggle bibliography state before unassigned_p_set skip so unstyled "TÀI LIỆU THAM KHẢO" still protects entries
+            if is_bibliography_heading(p, text_strip, cover_set, idx):
                 in_bibliography = True
                 continue
-            if in_bibliography and re.match(r"^(PHỤ\s+LỤC|APPENDI(?:X|CES))\b", clean_bib, re.IGNORECASE):
+            if in_bibliography and is_appendix_heading(p, text_strip):
                 in_bibliography = False
                 continue
 
-            if cls.is_special_paragraph(text_strip, in_bibliography, p):
+            if idx in unassigned_p_set:
                 continue
-                
+
+            if cls.is_special_paragraph(text_strip, in_bibliography, p, doc):
+                continue
+
+            yield idx, p, text_strip
+
+    @classmethod
+    def inspect(
+        cls,
+        doc: Document,
+        config: InspectionRuleConfig,
+        doc_struct: Optional[DocumentStructure] = None
+    ) -> List[IssueItem]:
+        issues: List[IssueItem] = []
+        rule = config.body_text
+        allowed_fonts_lower = {f.lower() for f in rule.font_family}
+
+        for idx, p, text_strip in cls.iter_body_paragraphs(doc, doc_struct):
             snippet = text_strip[:80] + ("..." if len(text_strip) > 80 else "")
             is_list_item = cls._is_list_paragraph(p)
 
             # alignment, paragraph spacing, and first-line indent checks on body paragraphs
             if not is_list_item and len(text_strip) >= 60:
                 align = get_effective_alignment(p)
-                is_centered_equation = (
-                    align == "CENTER"
-                    and "=" in text_strip
-                    and len(text_strip) < 120
-                )
-                if not is_centered_equation:
+                if not cls.is_centered_equation(p, text_strip):
                     expected_align = (rule.alignment or "JUSTIFY").upper()
                     if align != expected_align:
                         issues.append(IssueItem(
@@ -204,8 +235,7 @@ class TypographyInspector:
                     suggestion=f"Vào Home → Paragraph → Line Spacing: đặt {rule.line_spacing_value} (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
                 ))
 
-            # font family and size check (report each defect once per paragraph)
-            allowed_fonts_lower = {f.lower() for f in rule.font_family}
+            # font family and size check (report each defect once per paragraph; skip inline math/code/symbol runs)
             reported_font = False
             reported_size = False
             for run in p.runs:
@@ -213,20 +243,22 @@ class TypographyInspector:
                 if not r_text:
                     continue
 
-                if not reported_font:
-                    font_name = get_effective_font_name(run, p, doc)
-                    if font_name.lower() not in allowed_fonts_lower:
-                        issues.append(IssueItem(
-                            category="TYPOGRAPHY",
-                            severity="ERROR",
-                            code="TYPOGRAPHY_FONT_INVALID",
-                            message=f"Đoạn văn sử dụng phông chữ '{font_name}', không đúng quy định ({', '.join(rule.font_family)}).",
-                            expected=", ".join(rule.font_family),
-                            actual=font_name,
-                            location=LocationInfo(paragraph_index=idx, snippet=snippet),
-                            suggestion=f"Vào Home → Font: chọn {rule.font_family[0]} (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
-                        ))
-                        reported_font = True
+                font_name = get_effective_font_name(run, p, doc)
+                if font_name.lower() in PRESERVED_RUN_FONTS:
+                    continue
+
+                if not reported_font and font_name.lower() not in allowed_fonts_lower:
+                    issues.append(IssueItem(
+                        category="TYPOGRAPHY",
+                        severity="ERROR",
+                        code="TYPOGRAPHY_FONT_INVALID",
+                        message=f"Đoạn văn sử dụng phông chữ '{font_name}', không đúng quy định ({', '.join(rule.font_family)}).",
+                        expected=", ".join(rule.font_family),
+                        actual=font_name,
+                        location=LocationInfo(paragraph_index=idx, snippet=snippet),
+                        suggestion=f"Vào Home → Font: chọn {rule.font_family[0]} (hoặc áp dụng lại Style Normal sau khi chuẩn hóa Styles)."
+                    ))
+                    reported_font = True
 
                 if not reported_size:
                     font_size = get_effective_font_size(run, p, doc)
@@ -245,5 +277,5 @@ class TypographyInspector:
 
                 if reported_font and reported_size:
                     break
-                    
+
         return issues

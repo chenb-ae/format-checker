@@ -15,18 +15,30 @@ const CUSTOM_PRESET_FONTS = [
 
 const SANS_SERIF_FONT_HINTS = ["arial", "calibri", "aptos", "tahoma", "verdana", "segoe ui", "inter", "helvetica"];
 const SAFE_CSS_ALIGNMENTS = new Set(["left", "center", "right", "justify"]);
+const VALID_ALIGNMENTS = ["LEFT", "CENTER", "RIGHT", "JUSTIFY"];
 const DEFAULT_CAPTION_RULE = {
     table_caption_position: "ABOVE",
     table_caption_font_size_pt: 12.0,
     table_caption_bold: false,
+    table_caption_italic: false,
+    table_caption_uppercase: false,
     table_caption_alignment: "LEFT",
     figure_caption_position: "BELOW",
     figure_caption_font_size_pt: 12.0,
     figure_caption_bold: false,
+    figure_caption_italic: false,
+    figure_caption_uppercase: false,
     figure_caption_alignment: "CENTER",
     note_font_size_pt: 10.0,
-    note_italic: true
+    note_bold: false,
+    note_italic: true,
+    note_uppercase: false
 };
+
+function normalizeAlignment(val, fallback = "LEFT") {
+    const upper = String(val || fallback).toUpperCase();
+    return VALID_ALIGNMENTS.includes(upper) ? upper : fallback;
+}
 
 const CUSTOM_PRESET_MARGIN_SPECS = [
     { id: "cpTopMargin", labelKey: "cpTopMarginLabel", fallback: "Lề Trên (cm)", defaultVal: "2.5" },
@@ -165,10 +177,16 @@ function renderCustomPresetHeadingCards() {
     if (!container || container.childElementCount > 0) return;
 
     const fontOptions = CUSTOM_PRESET_FONTS.map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join("");
+    const alignDefs = [
+        { val: "LEFT", key: "cpAlignLeftShort", label: "Căn trái" },
+        { val: "CENTER", key: "cpAlignCenterShort", label: "Căn giữa" },
+        { val: "RIGHT", key: "cpAlignRightShort", label: "Căn phải" },
+        { val: "JUSTIFY", key: "cpAlignJustifyShort", label: "Căn đều" }
+    ];
     container.innerHTML = HEADING_LEVEL_SPECS.map((spec) => {
-        const alignOptions = spec.defaultAlign === "CENTER"
-            ? `<option value="CENTER" data-i18n="cpAlignCenterShort">Căn giữa</option><option value="LEFT" data-i18n="cpAlignLeftShort">Căn trái</option>`
-            : `<option value="LEFT" data-i18n="cpAlignLeftShort">Căn trái</option><option value="CENTER" data-i18n="cpAlignCenterShort">Căn giữa</option>`;
+        const alignOptions = alignDefs.map((opt) => (
+            `<option value="${opt.val}"${opt.val === spec.defaultAlign ? " selected" : ""} data-i18n="${opt.key}">${opt.label}</option>`
+        )).join("");
         const hiddenCls = spec.num > 3 ? " hidden" : "";
 
         return `
@@ -395,14 +413,34 @@ function renderPresetPreviewFromData(preset, opts = {}) {
         ? t("presetSpecPosBelow", "Phía dưới")
         : t("presetSpecPosAbove", "Phía trên"));
 
-    const buildCapDetail = (pos, sz, bold, align) => {
+    const buildCapDetail = (pos, sz, bold, italic, upper, align) => {
         const parts = [posText(pos), `${formatPresetNumber(sz)}pt`, getWordAlignLabel(align)];
         if (bold) parts.push(term("bold"));
+        if (italic) parts.push(term("italic"));
+        if (upper) parts.push(term("uppercase"));
         return parts.join(", ");
     };
-    const tblDetail = buildCapDetail(cap.table_caption_position, cap.table_caption_font_size_pt, cap.table_caption_bold, cap.table_caption_alignment);
-    const figDetail = buildCapDetail(cap.figure_caption_position, cap.figure_caption_font_size_pt, cap.figure_caption_bold, cap.figure_caption_alignment);
-    const noteDetail = `${formatPresetNumber(cap.note_font_size_pt)}pt${cap.note_italic ? `, ${term("italic")}` : ""}`;
+    const tblDetail = buildCapDetail(
+        cap.table_caption_position,
+        cap.table_caption_font_size_pt,
+        cap.table_caption_bold,
+        cap.table_caption_italic,
+        cap.table_caption_uppercase,
+        cap.table_caption_alignment
+    );
+    const figDetail = buildCapDetail(
+        cap.figure_caption_position,
+        cap.figure_caption_font_size_pt,
+        cap.figure_caption_bold,
+        cap.figure_caption_italic,
+        cap.figure_caption_uppercase,
+        cap.figure_caption_alignment
+    );
+    const noteParts = [`${formatPresetNumber(cap.note_font_size_pt)}pt`];
+    if (cap.note_bold) noteParts.push(term("bold"));
+    if (cap.note_italic) noteParts.push(term("italic"));
+    if (cap.note_uppercase) noteParts.push(term("uppercase"));
+    const noteDetail = noteParts.join(", ");
     const citStyle = String(preset.citation_style || (preset.citation && preset.citation.style) || "IEEE").toUpperCase();
     let citLabel = citStyle;
     if (citStyle === "IEEE") {
@@ -607,7 +645,7 @@ function populatePresetEditForm(preset, mode) {
     setVal("cpSpaceBefore", bt.space_before_pt ?? 6.0);
     setVal("cpSpaceAfter", bt.space_after_pt ?? 0.0);
     setVal("cpFirstLineIndent", bt.first_line_indent_cm ?? 1.0);
-    setVal("cpBodyAlignment", String(bt.alignment || "JUSTIFY").toUpperCase() === "LEFT" ? "LEFT" : "JUSTIFY");
+    setVal("cpBodyAlignment", normalizeAlignment(bt.alignment, "JUSTIFY"));
 
     const sourceHeadings = (preset && Array.isArray(preset.headings) && preset.headings.length > 0)
         ? [...preset.headings].sort((a, b) => (a.level ?? 0) - (b.level ?? 0))
@@ -624,29 +662,31 @@ function populatePresetEditForm(preset, mode) {
             : bodyFont;
         populateFontSelect(document.getElementById(`cpH${spec.num}Font`), hFont);
         setVal(`cpH${spec.num}Size`, Number(h ? h.font_size_pt : spec.defaultSize).toFixed(1));
-        setVal(`cpH${spec.num}Align`, String((h && h.alignment) || spec.defaultAlign).toUpperCase() === "CENTER" ? "CENTER" : "LEFT");
+        setVal(`cpH${spec.num}Align`, normalizeAlignment(h && h.alignment, spec.defaultAlign));
         setVal(`cpH${spec.num}Indent`, Number(h && h.indent_cm !== undefined ? h.indent_cm : spec.defaultIndent).toFixed(2).replace(/\.00$/, ".0"));
         setChk(`cpH${spec.num}Bold`, h ? h.bold : spec.defaultBold);
         setChk(`cpH${spec.num}Italic`, h ? h.italic : spec.defaultItalic);
         setChk(`cpH${spec.num}Uppercase`, h ? h.uppercase : spec.defaultUppercase);
     });
 
-    const normCapAlign = (val, fb) => {
-        const u = String(val || fb).toUpperCase();
-        return ["LEFT", "CENTER", "RIGHT"].includes(u) ? u : fb;
-    };
     setVal("cpTableCapPos", String(cap.table_caption_position || "ABOVE").toUpperCase() === "BELOW" ? "BELOW" : "ABOVE");
     setVal("cpTableCapSize", Number(cap.table_caption_font_size_pt ?? 12.0).toFixed(1));
-    setVal("cpTableCapAlign", normCapAlign(cap.table_caption_alignment, "LEFT"));
+    setVal("cpTableCapAlign", normalizeAlignment(cap.table_caption_alignment, "LEFT"));
     setChk("cpTableCapBold", cap.table_caption_bold);
+    setChk("cpTableCapItalic", cap.table_caption_italic);
+    setChk("cpTableCapUpper", cap.table_caption_uppercase);
 
     setVal("cpFigureCapPos", String(cap.figure_caption_position || "BELOW").toUpperCase() === "ABOVE" ? "ABOVE" : "BELOW");
     setVal("cpFigureCapSize", Number(cap.figure_caption_font_size_pt ?? 12.0).toFixed(1));
-    setVal("cpFigureCapAlign", normCapAlign(cap.figure_caption_alignment, "CENTER"));
+    setVal("cpFigureCapAlign", normalizeAlignment(cap.figure_caption_alignment, "CENTER"));
     setChk("cpFigureCapBold", cap.figure_caption_bold);
+    setChk("cpFigureCapItalic", cap.figure_caption_italic);
+    setChk("cpFigureCapUpper", cap.figure_caption_uppercase);
 
     setVal("cpNoteSize", Number(cap.note_font_size_pt ?? 10.0).toFixed(1));
+    setChk("cpNoteBold", cap.note_bold);
     setChk("cpNoteItalic", cap.note_italic);
+    setChk("cpNoteUpper", cap.note_uppercase);
 
     const citStyle = String((preset && (preset.citation_style || (preset.citation && preset.citation.style))) || "IEEE").toUpperCase();
     setVal("cpCitationStyle", ["IEEE", "APA", "FOOTNOTE"].includes(citStyle) ? citStyle : "IEEE");
@@ -675,7 +715,7 @@ function buildPresetPayloadFromForm(idOverride = null) {
     const headings = HEADING_LEVEL_SPECS.slice(0, levelCount).map((spec) => {
         const hFont = document.getElementById(`cpH${spec.num}Font`)?.value || fontName;
         const hSize = parseNumericInput(`cpH${spec.num}Size`, spec.defaultSize);
-        const hAlign = document.getElementById(`cpH${spec.num}Align`)?.value || spec.defaultAlign;
+        const hAlign = normalizeAlignment(document.getElementById(`cpH${spec.num}Align`)?.value, spec.defaultAlign);
         const hIndent = parseNumericInput(`cpH${spec.num}Indent`, spec.defaultIndent);
         const hBold = Boolean(document.getElementById(`cpH${spec.num}Bold`)?.checked);
         const hItalic = Boolean(document.getElementById(`cpH${spec.num}Italic`)?.checked);
@@ -699,10 +739,6 @@ function buildPresetPayloadFromForm(idOverride = null) {
     const srcBody = src.bodyText || {};
     const tableCapPos = document.getElementById("cpTableCapPos")?.value === "BELOW" ? "BELOW" : "ABOVE";
     const figureCapPos = document.getElementById("cpFigureCapPos")?.value === "ABOVE" ? "ABOVE" : "BELOW";
-    const readCapAlign = (id, fb) => {
-        const val = String(document.getElementById(id)?.value || fb).toUpperCase();
-        return ["LEFT", "CENTER", "RIGHT"].includes(val) ? val : fb;
-    };
 
     const generatedId = window.presetStore && typeof window.presetStore.generateCustomPresetId === "function"
         ? window.presetStore.generateCustomPresetId()
@@ -737,7 +773,7 @@ function buildPresetPayloadFromForm(idOverride = null) {
             spacing_tolerance_pt: srcBody.spacing_tolerance_pt ?? 2.0,
             first_line_indent_cm: Math.max(0, firstLineIndent),
             indent_tolerance_cm: 0.25,
-            alignment: bodyAlignment
+            alignment: normalizeAlignment(bodyAlignment, "JUSTIFY")
         },
         headings,
         caption: {
@@ -745,13 +781,19 @@ function buildPresetPayloadFromForm(idOverride = null) {
             table_caption_position: tableCapPos,
             table_caption_font_size_pt: parseNumericInput("cpTableCapSize", 12.0),
             table_caption_bold: Boolean(document.getElementById("cpTableCapBold")?.checked),
-            table_caption_alignment: readCapAlign("cpTableCapAlign", "LEFT"),
+            table_caption_italic: Boolean(document.getElementById("cpTableCapItalic")?.checked),
+            table_caption_uppercase: Boolean(document.getElementById("cpTableCapUpper")?.checked),
+            table_caption_alignment: normalizeAlignment(document.getElementById("cpTableCapAlign")?.value, "LEFT"),
             figure_caption_position: figureCapPos,
             figure_caption_font_size_pt: parseNumericInput("cpFigureCapSize", 12.0),
             figure_caption_bold: Boolean(document.getElementById("cpFigureCapBold")?.checked),
-            figure_caption_alignment: readCapAlign("cpFigureCapAlign", "CENTER"),
+            figure_caption_italic: Boolean(document.getElementById("cpFigureCapItalic")?.checked),
+            figure_caption_uppercase: Boolean(document.getElementById("cpFigureCapUpper")?.checked),
+            figure_caption_alignment: normalizeAlignment(document.getElementById("cpFigureCapAlign")?.value, "CENTER"),
             note_font_size_pt: parseNumericInput("cpNoteSize", 10.0),
-            note_italic: Boolean(document.getElementById("cpNoteItalic")?.checked)
+            note_bold: Boolean(document.getElementById("cpNoteBold")?.checked),
+            note_italic: Boolean(document.getElementById("cpNoteItalic")?.checked),
+            note_uppercase: Boolean(document.getElementById("cpNoteUpper")?.checked)
         },
         citation: {
             style: citationStyle,
@@ -905,6 +947,12 @@ function openPresetEditor(mode = "edit", sourceId = null) {
     }
 
     clearPresetEditError();
+    ["cpMarginsDetails", "cpBodyDetails", "cpHeadingsDetails", "cpCitationDetails"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.open = true;
+    });
+    const capDetails = document.getElementById("cpCaptionDetails");
+    if (capDetails) capDetails.open = false;
     syncPresetModalChrome();
     updateLiveEditPreview();
     if (!modal.open) modal.showModal();
@@ -970,6 +1018,12 @@ function openPresetModal(initialPresetId = null, opts = {}) {
     presetModalMode = "view";
     editingSourcePreset = null;
     clearPresetEditError();
+    ["cpMarginsDetails", "cpBodyDetails", "cpHeadingsDetails", "cpCitationDetails"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.open = true;
+    });
+    const capDetails = document.getElementById("cpCaptionDetails");
+    if (capDetails) capDetails.open = false;
     syncPresetModalChrome();
 
     const t = (key, fb) => (window.i18n ? window.i18n.t(key, fb) : fb);
@@ -1163,9 +1217,10 @@ function updateExportDryRunSummary() {
 
     const applyStyles = Boolean(document.getElementById("expApplyStyles")?.checked);
     const applyMargins = Boolean(document.getElementById("expApplyMargins")?.checked);
+    const applyBodyFont = Boolean(document.getElementById("expApplyBodyFont")?.checked);
     const applyAnnotations = Boolean(document.getElementById("expApplyAnnotations")?.checked);
 
-    if (!applyStyles && !applyMargins && !applyAnnotations) {
+    if (!applyStyles && !applyMargins && !applyBodyFont && !applyAnnotations) {
         box.classList.add("hidden");
         return;
     }
@@ -1173,10 +1228,13 @@ function updateExportDryRunSummary() {
     const isEn = window.i18n && window.i18n.getLanguage() === "en";
     const issues = (currentInspection && currentInspection.report && currentInspection.report.issues) || [];
     const marginCount = issues.filter(isAutoFixableMarginIssue).length;
+    const bodyCount = issues.filter((i) => i.category === "TYPOGRAPHY").length;
     const tier2Count = issues.filter((i) => i.requires_confirmation).length;
-    const commentEst = applyMargins
-        ? issues.filter((i) => !isAutoFixableMarginIssue(i)).length
-        : issues.length;
+    const commentEst = issues.filter((i) => {
+        if (applyMargins && isAutoFixableMarginIssue(i)) return false;
+        if (applyBodyFont && i.category === "TYPOGRAPHY") return false;
+        return true;
+    }).length;
 
     const lines = [];
     if (applyStyles) {
@@ -1188,6 +1246,13 @@ function updateExportDryRunSummary() {
             ? `${marginCount} ${marginCount === 1 ? "margin issue" : "margin issues"}`
             : `${marginCount} lỗi lề`;
         lines.push(`<li>• ${mLabel} (${mCountTxt})</li>`);
+    }
+    if (applyBodyFont) {
+        const bLabel = window.i18n ? window.i18n.t("expDryRunBodyFont") : "Đồng bộ font, cỡ chữ và giãn dòng thân bài";
+        const bCountTxt = isEn
+            ? `${bodyCount} ${bodyCount === 1 ? "typography issue" : "typography issues"}`
+            : `${bodyCount} lỗi thân bài`;
+        lines.push(`<li>• ${bLabel} (${bCountTxt})</li>`);
     }
     if (applyAnnotations) {
         const cLabel = window.i18n ? window.i18n.t("expDryRunComments") : "Gắn nhận xét lên các lỗi còn lại";
@@ -1222,6 +1287,10 @@ function openExportOptionsModal() {
     if (chkMargins) {
         chkMargins.checked = marginCount > 0;
     }
+    const chkBodyFont = document.getElementById("expApplyBodyFont");
+    if (chkBodyFont) {
+        chkBodyFont.checked = false;
+    }
 
     if (activeHeadingNumbering) {
         const isAuto = activeHeadingNumbering.mode === "auto";
@@ -1254,6 +1323,7 @@ function closeExportOptionsModal() {
 function syncExportModalState() {
     const applyStyles = Boolean(document.getElementById("expApplyStyles")?.checked);
     const applyMargins = Boolean(document.getElementById("expApplyMargins")?.checked);
+    const applyBodyFont = Boolean(document.getElementById("expApplyBodyFont")?.checked);
     const applyAnnotations = Boolean(document.getElementById("expApplyAnnotations")?.checked);
 
     const hnPanel = document.getElementById("expHeadingNumberingPanel");
@@ -1261,7 +1331,7 @@ function syncExportModalState() {
         hnPanel.classList.toggle("hidden", !applyStyles);
     }
 
-    const selectedCount = (applyStyles ? 1 : 0) + (applyMargins ? 1 : 0) + (applyAnnotations ? 1 : 0);
+    const selectedCount = (applyStyles ? 1 : 0) + (applyMargins ? 1 : 0) + (applyBodyFont ? 1 : 0) + (applyAnnotations ? 1 : 0);
     const isEn = window.i18n && window.i18n.getLanguage() === "en";
     const summaryEl = document.getElementById("expSelectedSummary");
     if (summaryEl) {
@@ -1328,8 +1398,9 @@ async function handleConfirmExport() {
 
     const applyStyles = Boolean(document.getElementById("expApplyStyles")?.checked);
     const applyMargins = Boolean(document.getElementById("expApplyMargins")?.checked);
+    const applyBodyFont = Boolean(document.getElementById("expApplyBodyFont")?.checked);
     const applyAnnotations = Boolean(document.getElementById("expApplyAnnotations")?.checked);
-    if (!applyStyles && !applyMargins && !applyAnnotations) return;
+    if (!applyStyles && !applyMargins && !applyBodyFont && !applyAnnotations) return;
 
     const isAuto = Boolean(document.getElementById("expHnModeAuto")?.checked);
     const headingNumbering = {
@@ -1359,6 +1430,7 @@ async function handleConfirmExport() {
             {
                 applyStyles,
                 applyMargins,
+                applyBodyFont,
                 applyAnnotations,
                 headingNumbering,
                 checkFormat,

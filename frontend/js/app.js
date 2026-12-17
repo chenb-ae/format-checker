@@ -192,8 +192,11 @@ function setupEventListeners() {
     }
     document.addEventListener("click", (e) => {
         const container = document.getElementById("settingsContainer");
-        if (container && !container.contains(e.target)) {
+        if (!container) return;
+        if (!container.contains(e.target)) {
             closeSettingsDropdown();
+        } else if (!e.target.closest(".custom-dd")) {
+            closeAllCustomDroplists();
         }
     });
     document.addEventListener("keydown", (e) => {
@@ -206,32 +209,62 @@ function setupEventListeners() {
         }
         const settingsDd = document.getElementById("settingsDropdown");
         if (settingsDd && !settingsDd.classList.contains("hidden")) {
+            const openSubDd = settingsDd.querySelector(".custom-dd.open");
+            if (openSubDd) {
+                const trigger = openSubDd.querySelector(".custom-dd-trigger");
+                closeAllCustomDroplists();
+                if (trigger) trigger.focus();
+                return;
+            }
             closeSettingsDropdown({ restoreFocus: true });
         }
     });
+    document.querySelectorAll("#settingsDropdown .custom-dd-trigger").forEach((trigger) => {
+        trigger.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const dd = trigger.closest(".custom-dd");
+            if (!dd) return;
+            const willOpen = !dd.classList.contains("open");
+            closeAllCustomDroplists(dd);
+            dd.classList.toggle("open", willOpen);
+            trigger.setAttribute("aria-expanded", String(willOpen));
+        });
+    });
     document.querySelectorAll(".theme-choice-btn").forEach((btn) => {
-        btn.addEventListener("click", (e) => applyThemeMode(e.currentTarget.dataset.themeVal));
+        btn.addEventListener("click", (e) => {
+            const trigger = e.currentTarget.closest(".custom-dd")?.querySelector(".custom-dd-trigger");
+            applyThemeMode(e.currentTarget.dataset.themeVal);
+            closeAllCustomDroplists();
+            if (trigger) trigger.focus();
+        });
     });
     document.querySelectorAll(".lang-choice-btn").forEach((btn) => {
         btn.addEventListener("click", (e) => {
+            const trigger = e.currentTarget.closest(".custom-dd")?.querySelector(".custom-dd-trigger");
             const val = e.currentTarget.dataset.langVal;
             if (window.i18n) {
                 window.i18n.setLanguage(val);
                 updateThemeSelectionUI(window.presetStore ? window.presetStore.getUISettings().theme || "system" : "system");
             }
+            closeAllCustomDroplists();
+            if (trigger) trigger.focus();
         });
     });
     document.querySelectorAll(".word-term-choice-btn").forEach((btn) => {
         btn.addEventListener("click", (e) => {
+            const trigger = e.currentTarget.closest(".custom-dd")?.querySelector(".custom-dd-trigger");
             const val = e.currentTarget.dataset.wordTermVal;
             if (window.i18n) {
                 window.i18n.setWordTermLang(val);
                 updateThemeSelectionUI(window.presetStore ? window.presetStore.getUISettings().theme || "system" : "system");
             }
+            closeAllCustomDroplists();
+            if (trigger) trigger.focus();
         });
     });
 
     window.addEventListener("languageChanged", () => {
+        updateThemeSelectionUI(window.presetStore ? window.presetStore.getUISettings().theme || "system" : "system");
         updatePresetLabel();
         const resultsScreen = document.getElementById("resultsScreen");
         const isResultsVisible = resultsScreen && !resultsScreen.classList.contains("hidden");
@@ -395,7 +428,7 @@ function setupEventListeners() {
     bindClick("btnCancelExportModal", closeExportOptionsModal);
     bindClick("btnConfirmExport", handleConfirmExport);
 
-    ["expApplyStyles", "expApplyMargins", "expApplyAnnotations"].forEach((id) => {
+    ["expApplyStyles", "expApplyMargins", "expApplyBodyFont", "expApplyAnnotations"].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.addEventListener("change", syncExportModalState);
     });

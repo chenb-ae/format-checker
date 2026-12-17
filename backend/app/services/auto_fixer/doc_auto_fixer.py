@@ -13,8 +13,16 @@ from docx.oxml.ns import qn, nsdecls
 
 from backend.app.schemas.rule_schema import InspectionRuleConfig, HeadingLevelRule
 from backend.app.services.docx_parser.structure_extractor import StructureExtractor
-from backend.app.services.docx_parser.style_extractor import get_visible_text, safe_style_name
+from backend.app.services.docx_parser.style_extractor import (
+    get_effective_font_name,
+    get_visible_text,
+    safe_style_name,
+)
 from backend.app.services.format_inspector.margin_inspector import PAPER_SIZES_CM
+from backend.app.services.format_inspector.typography_inspector import (
+    PRESERVED_RUN_FONTS,
+    TypographyInspector,
+)
 
 
 ALIGNMENT_MAP = {
@@ -31,10 +39,14 @@ class DocAutoFixer:
     @classmethod
     def set_font_in_rpr(cls, rPr, font_name: str):
         """set font family across ascii, hAnsi, and cs attributes and drop theme overrides"""
-        rFonts = rPr.find(qn("w:rFonts"))
-        if rFonts is None:
-            rFonts = OxmlElement("w:rFonts")
-            rPr.append(rFonts)
+        # use schema-aware insertion so <w:rFonts> stays ahead of <w:b>, <w:i>, <w:sz>
+        if hasattr(rPr, "get_or_add_rFonts"):
+            rFonts = rPr.get_or_add_rFonts()
+        else:
+            rFonts = rPr.find(qn("w:rFonts"))
+            if rFonts is None:
+                rFonts = OxmlElement("w:rFonts")
+                rPr.insert(0, rFonts)
         for theme_attr in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
             rFonts.attrib.pop(qn(theme_attr), None)
         rFonts.set(qn("w:ascii"), font_name)
@@ -460,6 +472,52 @@ class DocAutoFixer:
                 num_pr.get_or_add_numId().val = 0
 
         return target_abs_id, target_num_id
+
+    @classmethod
+    def sync_body_typography(
+        cls,
+        doc: Document,
+        config: InspectionRuleConfig,
+        doc_struct=None,
+    ) -> int:
+        """sync body paragraph font, size, spacing, and alignment while preserving emphasis and non-body regions"""
+        rule = config.body_text
+        body_font = rule.font_family[0]
+        body_size = rule.font_size_pt
+        expected_align = ALIGNMENT_MAP.get((rule.alignment or "JUSTIFY").upper(), WD_ALIGN_PARAGRAPH.JUSTIFY)
+
+        if doc_struct is None:
+            max_levels = max((h.level + 1 for h in config.headings), default=len(config.headings))
+            doc_struct = StructureExtractor.extract_structure(
+                doc,
+                body_font_size=rule.font_size_pt,
+                max_heading_levels=max_levels,
+            )
+
+        updated_count = 0
+        for _, p, text_strip in TypographyInspector.iter_body_paragraphs(doc, doc_struct):
+            for run in p.runs:
+                if not run.text.strip():
+                    continue
+                if get_effective_font_name(run, p, doc).lower() in PRESERVED_RUN_FONTS:
+                    continue
+                cls.set_font_in_rpr(run._r.get_or_add_rPr(), body_font)
+                run.font.size = Pt(body_size)
+
+            pf = p.paragraph_format
+            pf.line_spacing = rule.line_spacing_value
+
+            if not TypographyInspector._is_list_paragraph(p) and len(text_strip) >= 60:
+                if not TypographyInspector.is_centered_equation(p, text_strip):
+                    pf.alignment = expected_align
+                    pf.space_before = Pt(rule.space_before_pt)
+                    pf.space_after = Pt(rule.space_after_pt)
+                    if rule.first_line_indent_cm >= 0:
+                        pf.first_line_indent = Cm(rule.first_line_indent_cm)
+
+            updated_count += 1
+
+        return updated_count
 
 
 doc_auto_fixer = DocAutoFixer()

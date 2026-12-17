@@ -216,6 +216,7 @@ class ApiService {
         formData.append("preset_id", presetId);
         formData.append("apply_styles", String(Boolean(options.applyStyles)));
         formData.append("apply_margins", String(Boolean(options.applyMargins)));
+        formData.append("apply_body_font", String(Boolean(options.applyBodyFont)));
         formData.append("apply_annotations", String(Boolean(options.applyAnnotations)));
         formData.append("check_format", String(options.checkFormat !== undefined ? options.checkFormat : true));
         formData.append("check_citation", String(options.checkCitation !== undefined ? options.checkCitation : true));

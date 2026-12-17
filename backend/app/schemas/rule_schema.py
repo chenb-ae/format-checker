@@ -117,15 +117,21 @@ class CaptionRule(_StrictRuleModel):
     table_caption_position: Literal["ABOVE", "BELOW"] = Field("ABOVE", description="Vị trí tên bảng: ABOVE | BELOW")
     table_caption_font_size_pt: float = Field(12.0, gt=0, le=144)
     table_caption_bold: bool = Field(False)
-    table_caption_alignment: Literal["LEFT", "CENTER", "RIGHT"] = Field("LEFT", description="LEFT | CENTER")
+    table_caption_italic: bool = Field(False)
+    table_caption_uppercase: bool = Field(False)
+    table_caption_alignment: Literal["LEFT", "CENTER", "RIGHT", "JUSTIFY"] = Field("LEFT", description="LEFT | CENTER | RIGHT | JUSTIFY")
 
     figure_caption_position: Literal["BELOW", "ABOVE"] = Field("BELOW", description="Vị trí tên hình: BELOW | ABOVE")
     figure_caption_font_size_pt: float = Field(12.0, gt=0, le=144)
     figure_caption_bold: bool = Field(False)
-    figure_caption_alignment: Literal["CENTER", "LEFT", "RIGHT"] = Field("CENTER", description="CENTER | LEFT")
+    figure_caption_italic: bool = Field(False)
+    figure_caption_uppercase: bool = Field(False)
+    figure_caption_alignment: Literal["CENTER", "LEFT", "RIGHT", "JUSTIFY"] = Field("CENTER", description="CENTER | LEFT | RIGHT | JUSTIFY")
 
     note_font_size_pt: float = Field(10.0, gt=0, le=144, description="Cỡ chữ nguồn / ghi chú")
+    note_bold: bool = Field(False)
     note_italic: bool = Field(True)
+    note_uppercase: bool = Field(False)
 
 
 class CitationRule(_StrictRuleModel):

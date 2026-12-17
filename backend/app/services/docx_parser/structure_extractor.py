@@ -17,6 +17,7 @@ from backend.app.services.docx_parser.style_extractor import (
     extract_sdt_bibliography,
     is_bibliography_heading,
     is_appendix_heading,
+    is_math_or_code_paragraph,
 )
 
 class HeadingNode(BaseModel):
@@ -403,6 +404,9 @@ class StructureExtractor:
         """tier 2: visual signature tuple for unnumbered Normal-style heading candidates"""
         style_name = safe_style_name(p, "Normal").lower()
         if style_name not in ["normal", "body text", "chữ thường"]:
+            return None
+
+        if is_math_or_code_paragraph(p, doc):
             return None
 
         text_clean = p.text.strip()

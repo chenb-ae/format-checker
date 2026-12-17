@@ -47,20 +47,51 @@ function applyThemeMode(mode) {
     updateThemeSelectionUI(mode);
 }
 
+function closeAllCustomDroplists(exceptDd = null) {
+    const container = document.getElementById("settingsDropdown");
+    if (!container) return;
+    container.querySelectorAll(".custom-dd.open").forEach((dd) => {
+        if (dd === exceptDd) return;
+        dd.classList.remove("open");
+        const trigger = dd.querySelector(".custom-dd-trigger");
+        if (trigger) trigger.setAttribute("aria-expanded", "false");
+    });
+}
+
+function syncCustomDroplistTrigger(ddName) {
+    const dd = document.querySelector(`#settingsDropdown .custom-dd[data-dd="${ddName}"]`);
+    if (!dd) return;
+    const activeItem = dd.querySelector(".custom-dd-item.active");
+    const valEl = dd.querySelector(".dd-val");
+    if (!activeItem || !valEl) return;
+    const labelEl = activeItem.querySelector(".custom-dd-label");
+    valEl.textContent = (labelEl ? labelEl.textContent : activeItem.textContent).trim();
+}
+
 function updateThemeSelectionUI(mode) {
     document.querySelectorAll(".theme-choice-btn").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.themeVal === mode);
+        const isActive = btn.dataset.themeVal === mode;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-selected", String(isActive));
     });
 
     const activeLang = window.i18n ? window.i18n.getLanguage() : "vi";
     document.querySelectorAll(".lang-choice-btn").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.langVal === activeLang);
+        const isActive = btn.dataset.langVal === activeLang;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-selected", String(isActive));
     });
 
     const activeTermLang = window.i18n ? window.i18n.getWordTermLang() : activeLang;
     document.querySelectorAll(".word-term-choice-btn").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.wordTermVal === activeTermLang);
+        const isActive = btn.dataset.wordTermVal === activeTermLang;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-selected", String(isActive));
     });
+
+    syncCustomDroplistTrigger("theme");
+    syncCustomDroplistTrigger("lang");
+    syncCustomDroplistTrigger("word-term");
 }
 
 function toggleSettingsDropdown() {
@@ -76,6 +107,7 @@ function toggleSettingsDropdown() {
 function openSettingsDropdown() {
     const dd = document.getElementById("settingsDropdown");
     if (!dd) return;
+    closeAllCustomDroplists();
     const currentTheme = window.presetStore ? window.presetStore.getUISettings().theme || "system" : "system";
     updateThemeSelectionUI(currentTheme);
     dd.classList.remove("hidden");
@@ -84,6 +116,7 @@ function openSettingsDropdown() {
 }
 
 function closeSettingsDropdown({ restoreFocus = false } = {}) {
+    closeAllCustomDroplists();
     const dd = document.getElementById("settingsDropdown");
     if (dd && !dd.classList.contains("hidden")) {
         dd.classList.add("hidden");

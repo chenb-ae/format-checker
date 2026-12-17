@@ -782,3 +782,107 @@ def is_effectively_all_caps(paragraph, doc) -> bool:
     if not non_empty:
         return inherited_caps
     return all((r.font.all_caps if r.font.all_caps is not None else inherited_caps) for r in non_empty)
+
+
+_M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+_OMATH_TAG = f"{{{_M_NS}}}oMath"
+_OMATH_PARA_TAG = f"{{{_M_NS}}}oMathPara"
+_EQ_NUM_RE = re.compile(r"(?:\(\s*\d+(?:\.\d+)*\s*\)|\[\s*\d+(?:\.\d+)*\s*\])")
+_CODE_STYLE_KEYWORDS = ("code", "preformatted", "source", "verbatim", "listing")
+
+MONOSPACE_FONTS = frozenset({
+    "consolas",
+    "courier new",
+    "courier",
+    "fira code",
+    "jetbrains mono",
+    "source code pro",
+    "menlo",
+    "monaco",
+    "dejavu sans mono",
+    "ubuntu mono",
+    "cascadia code",
+    "cascadia mono",
+    "lucida console",
+})
+
+MATH_AND_SYMBOL_FONTS = frozenset({
+    "cambria math",
+    "stix",
+    "stixgeneral",
+    "stix two math",
+    "latin modern math",
+    "xits math",
+    "asana math",
+    "symbol",
+    "wingdings",
+    "wingdings 2",
+    "wingdings 3",
+    "webdings",
+    "mt extra",
+})
+
+PRESERVED_RUN_FONTS = MONOSPACE_FONTS | MATH_AND_SYMBOL_FONTS
+
+
+def has_omml_math(p) -> bool:
+    """true if paragraph contains any m:oMath or m:oMathPara element"""
+    if p is None or not hasattr(p, "_p"):
+        return False
+    return any(el.tag in (_OMATH_TAG, _OMATH_PARA_TAG) for el in p._p.iter())
+
+
+def is_standalone_math_paragraph(p, text_strip: str) -> bool:
+    """true for display OMML equations (m:oMathPara or standalone m:oMath with optional eq number)"""
+    if p is None or not hasattr(p, "_p"):
+        return False
+    has_omath_para = False
+    has_omath = False
+    for el in p._p.iter():
+        if el.tag == _OMATH_PARA_TAG:
+            has_omath_para = True
+            break
+        if el.tag == _OMATH_TAG:
+            has_omath = True
+    if has_omath_para:
+        return True
+    if not has_omath:
+        return False
+    if len(text_strip) < 60 and get_effective_alignment(p) == "CENTER":
+        return True
+    non_eq = _EQ_NUM_RE.sub("", text_strip)
+    non_eq = re.sub(r"[\s\.,;:=\-\u2013\u2014()\[\]]+", "", non_eq)
+    return len(non_eq) < 15
+
+
+def _font_char_ratio(p, doc, target_fonts) -> float:
+    total_chars = 0
+    matched_chars = 0
+    for run in p.runs:
+        non_ws = "".join(run.text.split())
+        if not non_ws:
+            continue
+        n = len(non_ws)
+        total_chars += n
+        if get_effective_font_name(run, p, doc).lower() in target_fonts:
+            matched_chars += n
+    return (matched_chars / total_chars) if total_chars > 0 else 0.0
+
+
+def is_code_paragraph(p, doc=None) -> bool:
+    """true if paragraph uses a code style or >= 70% monospace characters"""
+    if p is None:
+        return False
+    style_name = safe_style_name(p, "").lower()
+    if any(k in style_name for k in _CODE_STYLE_KEYWORDS):
+        return True
+    return _font_char_ratio(p, doc, MONOSPACE_FONTS) >= 0.7
+
+
+def is_math_or_code_paragraph(p, doc=None) -> bool:
+    """true if paragraph contains OMML math, code style, or >= 70% monospace/math/symbol characters"""
+    if p is None:
+        return False
+    if has_omml_math(p) or is_code_paragraph(p, doc):
+        return True
+    return _font_char_ratio(p, doc, PRESERVED_RUN_FONTS) >= 0.7

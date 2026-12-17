@@ -11,6 +11,7 @@ from backend.app.services.docx_parser.style_extractor import (
     get_effective_bold,
     get_effective_italic,
     get_effective_alignment,
+    is_effectively_all_caps,
     safe_style_name,
 )
 
@@ -193,6 +194,8 @@ class CaptionInspector:
             if is_tbl_cap or is_fig_cap:
                 exp_sz = rule.table_caption_font_size_pt if is_tbl_cap else rule.figure_caption_font_size_pt
                 exp_bold = rule.table_caption_bold if is_tbl_cap else rule.figure_caption_bold
+                exp_italic = rule.table_caption_italic if is_tbl_cap else rule.figure_caption_italic
+                exp_upper = rule.table_caption_uppercase if is_tbl_cap else rule.figure_caption_uppercase
                 exp_align = (rule.table_caption_alignment if is_tbl_cap else rule.figure_caption_alignment).upper()
                 label = "tên bảng" if is_tbl_cap else "tên hình"
 
@@ -205,17 +208,27 @@ class CaptionInspector:
                     mismatches.append(f"cỡ chữ {actual_sz}pt (quy định {exp_sz}pt)")
                 if actual_bold != exp_bold:
                     mismatches.append(f"{'in đậm' if actual_bold else 'không đậm'} (quy định {'in đậm' if exp_bold else 'không đậm'})")
+                if exp_italic and not get_effective_italic(p, doc):
+                    mismatches.append("chưa in nghiêng")
+                if exp_upper and not is_effectively_all_caps(p, doc):
+                    mismatches.append("chưa viết in hoa")
                 align_ok = (actual_align == exp_align) or (exp_align == "LEFT" and actual_align == "JUSTIFY")
                 if not align_ok:
                     mismatches.append(f"căn lề {actual_align} (quy định {exp_align})")
 
                 if mismatches:
+                    exp_parts = [f"{exp_sz}pt", "Đậm" if exp_bold else "Thường"]
+                    if exp_italic:
+                        exp_parts.append("Nghiêng")
+                    if exp_upper:
+                        exp_parts.append("In hoa")
+                    exp_parts.append(exp_align)
                     issues.append(IssueItem(
                         category="CAPTION",
                         severity="WARNING",
                         code="CAPTION_FORMAT_INVALID",
                         message=f"Định dạng {label} chưa đúng quy chuẩn: {'; '.join(mismatches)}.",
-                        expected=f"{exp_sz}pt, {'Đậm' if exp_bold else 'Thường'}, {exp_align}",
+                        expected=", ".join(exp_parts),
                         actual="; ".join(mismatches),
                         location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
                         suggestion=f"Vào Home → Font / Paragraph: chỉnh cỡ chữ {exp_sz} pt và căn lề {exp_align} cho {label} (hoặc áp dụng lại Style Caption sau khi chuẩn hóa Styles).",
@@ -225,19 +238,29 @@ class CaptionInspector:
 
             if cls.NOTE_PREFIX_REGEX.match(text_strip):
                 actual_sz = get_effective_font_size(first_run, p, doc)
-                actual_italic = get_effective_italic(p, doc)
                 note_mismatches = []
                 if abs(actual_sz - rule.note_font_size_pt) > 0.5:
                     note_mismatches.append(f"cỡ chữ {actual_sz}pt (quy định {rule.note_font_size_pt}pt)")
-                if rule.note_italic and not actual_italic:
+                if rule.note_bold and not get_effective_bold(p, doc):
+                    note_mismatches.append("chưa in đậm")
+                if rule.note_italic and not get_effective_italic(p, doc):
                     note_mismatches.append("chưa in nghiêng")
+                if rule.note_uppercase and not is_effectively_all_caps(p, doc):
+                    note_mismatches.append("chưa viết in hoa")
                 if note_mismatches:
+                    note_exp = [f"{rule.note_font_size_pt}pt"]
+                    if rule.note_bold:
+                        note_exp.append("In đậm")
+                    if rule.note_italic:
+                        note_exp.append("In nghiêng")
+                    if rule.note_uppercase:
+                        note_exp.append("In hoa")
                     issues.append(IssueItem(
                         category="CAPTION",
                         severity="WARNING",
                         code="CAPTION_NOTE_FORMAT_INVALID",
                         message=f"Định dạng dòng Nguồn/Ghi chú chưa đúng quy chuẩn: {'; '.join(note_mismatches)}.",
-                        expected=f"{rule.note_font_size_pt}pt" + (", In nghiêng" if rule.note_italic else ""),
+                        expected=", ".join(note_exp),
                         actual="; ".join(note_mismatches),
                         location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
                         suggestion=f"Vào Home → Font: chỉnh cỡ chữ {rule.note_font_size_pt} pt" + (" và bật Italic cho dòng nguồn." if rule.note_italic else " cho dòng nguồn."),
