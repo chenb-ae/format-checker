@@ -1,8 +1,11 @@
 import re
 import os
+import time
+import random
 import asyncio
 import logging
 import unicodedata
+from collections import OrderedDict
 from contextvars import ContextVar
 from typing import List, Optional, Dict, Any, BinaryIO, Tuple
 from urllib.parse import quote
@@ -59,13 +62,51 @@ class CitationSourceVerifier:
     """verify bibliography references against Crossref and OpenAlex"""
 
     BATCH_TIMEOUT_SECONDS = 45.0
+    CACHE_TTL_SECONDS = 6 * 3600
+    CACHE_MAX_ENTRIES = 1000
+    MAX_RETRY_ATTEMPTS = 3
 
     def __init__(self, user_agent: Optional[str] = None):
+        mailto = os.getenv("CROSSREF_MAILTO", "contact@formatcheck.me").strip() or "contact@formatcheck.me"
         if user_agent is None:
-            mailto = os.getenv("CROSSREF_MAILTO", "contact@formatcheck.me").strip() or "contact@formatcheck.me"
             user_agent = f"DocxInspector/1.0 (mailto:{mailto})"
+        self.mailto = mailto
+        self.openalex_api_key = os.getenv("OPENALEX_API_KEY", "").strip() or None
         self.headers = {"User-Agent": user_agent}
-        self.max_concurrency = 5
+        # keep concurrency modest to avoid burst 429s on shared Cloud Run egress IP
+        self.max_concurrency = 2
+        self._cache: "OrderedDict[str, Tuple[float, VerifiedSourceItem]]" = OrderedDict()
+
+    @staticmethod
+    def _cache_key(clean_text: str) -> str:
+        return re.sub(r"\s+", " ", clean_text.strip().lower())
+
+    def _cache_get(self, key: str) -> Optional[VerifiedSourceItem]:
+        entry = self._cache.get(key)
+        if entry is None:
+            return None
+        expires_at, item = entry
+        if time.monotonic() >= expires_at:
+            self._cache.pop(key, None)
+            return None
+        self._cache.move_to_end(key)
+        return item
+
+    def _cache_set(self, key: str, item: VerifiedSourceItem) -> None:
+        if item.status == "ERROR":
+            return
+        self._cache[key] = (time.monotonic() + self.CACHE_TTL_SECONDS, item)
+        self._cache.move_to_end(key)
+        while len(self._cache) > self.CACHE_MAX_ENTRIES:
+            self._cache.popitem(last=False)
+
+    def _openalex_params(self, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        params: Dict[str, Any] = dict(extra or {})
+        if self.mailto:
+            params["mailto"] = self.mailto
+        if self.openalex_api_key:
+            params["api_key"] = self.openalex_api_key
+        return params
 
     @staticmethod
     def _normalize_ascii(text: str) -> str:
@@ -198,27 +239,39 @@ class CitationSourceVerifier:
         params: Optional[Dict[str, Any]] = None,
         label: str = "Upstream",
     ) -> Optional[Dict[str, Any]]:
-        """fetch JSON with single light retry on HTTP 429 and upstream error flagging"""
-        for attempt in range(2):
+        """fetch JSON with exponential backoff + jitter on 429, 5xx, and transient timeouts"""
+        retryable_statuses = {429, 502, 503, 504}
+        for attempt in range(self.MAX_RETRY_ATTEMPTS):
+            has_next = attempt < self.MAX_RETRY_ATTEMPTS - 1
             try:
-                res = await client.get(url, params=params, headers=self.headers, timeout=6.0)
+                res = await client.get(url, params=params, headers=self.headers, timeout=8.0)
                 if res.status_code == 200:
                     return res.json()
                 if res.status_code == 404:
                     return None
-                if res.status_code == 429 and attempt == 0:
+                if res.status_code in retryable_statuses and has_next:
                     retry_after = res.headers.get("Retry-After") if hasattr(res, "headers") else None
-                    delay = 1.0
+                    delay = 0.7 * (2 ** attempt) + random.uniform(0.15, 0.45)
                     if retry_after:
                         try:
-                            delay = min(1.5, max(0.2, float(retry_after)))
+                            parsed = float(retry_after)
+                            delay = min(2.5, max(0.01, parsed))
+                            if delay >= 0.2:
+                                delay += random.uniform(0.05, 0.25)
                         except ValueError:
-                            delay = 1.0
+                            pass
                     await asyncio.sleep(delay)
                     continue
                 if res.status_code == 429 or res.status_code >= 500:
                     _upstream_error_flag.set(True)
                     logger.warning("%s lookup HTTP %s", label, res.status_code)
+                return None
+            except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                if has_next:
+                    await asyncio.sleep(0.6 * (2 ** attempt) + random.uniform(0.1, 0.35))
+                    continue
+                _upstream_error_flag.set(True)
+                logger.warning("%s lookup failed: %s", label, exc)
                 return None
             except Exception as exc:
                 _upstream_error_flag.set(True)
@@ -229,12 +282,15 @@ class CitationSourceVerifier:
     async def _query_crossref_doi(self, client: httpx.AsyncClient, doi: str) -> Optional[Dict[str, Any]]:
         encoded_doi = quote(doi, safe="/")
         url = f"https://api.crossref.org/works/{encoded_doi}"
-        data = await self._get_json_with_retry(client, url, label="Crossref DOI")
+        params = {"mailto": self.mailto} if self.mailto else None
+        data = await self._get_json_with_retry(client, url, params=params, label="Crossref DOI")
         return data.get("message") if isinstance(data, dict) else None
 
     async def _query_crossref_bibliographic(self, client: httpx.AsyncClient, query_str: str) -> Optional[Dict[str, Any]]:
         url = "https://api.crossref.org/works"
-        params = {"query.bibliographic": query_str[:250], "rows": 5}
+        params: Dict[str, Any] = {"query.bibliographic": query_str[:250], "rows": 5}
+        if self.mailto:
+            params["mailto"] = self.mailto
         data = await self._get_json_with_retry(client, url, params=params, label="Crossref bibliographic")
         items = data.get("message", {}).get("items", []) if isinstance(data, dict) else []
         return self._pick_best_candidate(query_str, items)
@@ -259,9 +315,18 @@ class CitationSourceVerifier:
             "container-title": [venue_name] if venue_name else [],
         }
 
+    async def _query_openalex_doi(self, client: httpx.AsyncClient, doi: str) -> Optional[Dict[str, Any]]:
+        """lookup exact DOI in OpenAlex (covers DataCite/arXiv DOIs absent from Crossref)"""
+        encoded_doi = quote(doi, safe="/")
+        url = f"https://api.openalex.org/works/https://doi.org/{encoded_doi}"
+        data = await self._get_json_with_retry(client, url, params=self._openalex_params(), label="OpenAlex DOI")
+        if isinstance(data, dict) and data.get("title"):
+            return self._normalize_openalex_work(data)
+        return None
+
     async def _query_openalex(self, client: httpx.AsyncClient, query_str: str) -> Optional[Dict[str, Any]]:
         url = "https://api.openalex.org/works"
-        params = {"search": query_str[:200], "per_page": 5}
+        params = self._openalex_params({"search": query_str[:200], "per_page": 5})
         data = await self._get_json_with_retry(client, url, params=params, label="OpenAlex")
         results = data.get("results", []) if isinstance(data, dict) else []
         normalized = [self._normalize_openalex_work(w) for w in results if isinstance(w, dict)]
@@ -291,19 +356,26 @@ class CitationSourceVerifier:
         semaphore: Optional[asyncio.Semaphore] = None
     ) -> VerifiedSourceItem:
         """verify one bibliography entry via Crossref and OpenAlex"""
+        clean_text = self.clean_citation_text(raw_text)
+        cache_key = self._cache_key(clean_text)
+        cached = self._cache_get(cache_key)
+        if cached is not None:
+            return cached.model_copy(update={"index": index, "raw_text": raw_text})
+
         sem = semaphore or asyncio.Semaphore(self.max_concurrency)
         async with sem:
             _upstream_error_flag.set(False)
             try:
-                clean_text = self.clean_citation_text(raw_text)
                 ref_doi = self.extract_doi(clean_text)
                 ref_year = self.extract_year(clean_text)
 
                 matched_item = None
 
-                # exact DOI lookup first
+                # exact DOI lookup first (Crossref, then OpenAlex for DataCite/arXiv DOIs)
                 if ref_doi:
                     matched_item = await self._query_crossref_doi(client, ref_doi)
+                    if not matched_item:
+                        matched_item = await self._query_openalex_doi(client, ref_doi)
 
                 # query Crossref bibliographic and OpenAlex even for local-looking titles before falling back
                 if not matched_item:
@@ -330,7 +402,7 @@ class CitationSourceVerifier:
                             remarks=["Không thể kết nối tới Crossref/OpenAlex hoặc bị giới hạn tần suất (429/timeout). Vui lòng thử lại."]
                         )
                     if self.is_local_or_legal_doc(clean_text):
-                        return VerifiedSourceItem(
+                        result_item = VerifiedSourceItem(
                             index=index,
                             raw_text=raw_text,
                             status="LOCAL_OR_UNINDEXED",
@@ -338,7 +410,9 @@ class CitationSourceVerifier:
                             remark_code="local_doc",
                             remarks=["Tài liệu văn bản pháp quy hoặc nguồn nội bộ tiếng Việt, không thuộc danh mục DOI quốc tế."]
                         )
-                    return VerifiedSourceItem(
+                        self._cache_set(cache_key, result_item)
+                        return result_item
+                    result_item = VerifiedSourceItem(
                         index=index,
                         raw_text=raw_text,
                         status="NOT_FOUND",
@@ -346,6 +420,8 @@ class CitationSourceVerifier:
                         remark_code="not_found",
                         remarks=["Không tìm thấy bài báo nào khớp trên Crossref và OpenAlex. Cần kiểm tra lại tính xác thực của nguồn."]
                     )
+                    self._cache_set(cache_key, result_item)
+                    return result_item
 
                 matched_title, authors, matched_year, matched_venue, doi = self._extract_item_fields(matched_item)
                 doi_url = f"https://doi.org/{doi}" if doi else None
@@ -431,7 +507,7 @@ class CitationSourceVerifier:
 
                 # clear unrelated candidate metadata when result is not verified or suspicious
                 keep_metadata = status in ("VERIFIED", "SUSPICIOUS")
-                return VerifiedSourceItem(
+                result_item = VerifiedSourceItem(
                     index=index,
                     raw_text=raw_text,
                     status=status,
@@ -445,6 +521,8 @@ class CitationSourceVerifier:
                     remark_code=remark_code,
                     remarks=remarks
                 )
+                self._cache_set(cache_key, result_item)
+                return result_item
             except Exception as exc:
                 logger.warning("Citation verification failed for item #%s: %s", index, exc)
                 return VerifiedSourceItem(
