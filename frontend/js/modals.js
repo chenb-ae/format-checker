@@ -1273,11 +1273,11 @@ function updateExportMarginBadge() {
         if (marginIssues.length > 0) {
             const count = marginIssues.length;
             badge.textContent = isEn
-                ? `${count} ${count === 1 ? "margin issue" : "margin issues"} — recommended`
-                : `Có ${count} lỗi lề — nên bật`;
+                ? `${count} margin/paper ${count === 1 ? "issue" : "issues"} — recommended`
+                : `Có ${count} lỗi lề/khổ giấy — nên bật`;
             badge.className = "px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
         } else {
-            badge.textContent = isEn ? "Margins already compliant" : "Lề đã đạt chuẩn";
+            badge.textContent = isEn ? "Margins & paper compliant" : "Lề & khổ giấy đạt chuẩn";
             badge.className = "px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300";
         }
     }
@@ -1314,17 +1314,17 @@ function updateExportDryRunSummary() {
         lines.push(`<li>• ${window.i18n ? window.i18n.t("expDryRunStyles") : "Chuẩn hóa bộ Kiểu & Danh sách nhiều mức"}</li>`);
     }
     if (applyMargins) {
-        const mLabel = window.i18n ? window.i18n.t("expDryRunMargins") : "Căn chỉnh lề trang theo quy chuẩn";
+        const mLabel = window.i18n ? window.i18n.t("expDryRunMargins") : "Căn chỉnh lề & khổ giấy chuẩn theo quy chuẩn";
         const mCountTxt = isEn
-            ? `${marginCount} ${marginCount === 1 ? "margin issue" : "margin issues"}`
-            : `${marginCount} lỗi lề`;
+            ? `${marginCount} margin/paper ${marginCount === 1 ? "issue" : "issues"}`
+            : `${marginCount} lỗi lề/khổ giấy`;
         lines.push(`<li>• ${mLabel} (${mCountTxt})</li>`);
     }
     if (applyBodyFont) {
-        const bLabel = window.i18n ? window.i18n.t("expDryRunBodyFont") : "Đồng bộ font, cỡ chữ và giãn dòng thân bài";
+        const bLabel = window.i18n ? window.i18n.t("expDryRunBodyFont") : "Đồng bộ định dạng đoạn thân bài (phông, cỡ chữ, giãn dòng, căn lề & thụt dòng)";
         const bCountTxt = isEn
             ? `${bodyCount} ${bodyCount === 1 ? "typography issue" : "typography issues"}`
-            : `${bodyCount} lỗi thân bài`;
+            : `${bodyCount} lỗi chính văn`;
         lines.push(`<li>• ${bLabel} (${bCountTxt})</li>`);
     }
     if (applyAnnotations) {

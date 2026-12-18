@@ -86,14 +86,14 @@ def _build_export_docx(
     return output_stream
 
 
-@router.post("", summary="Xuất 1 file DOCX kết hợp nhiều tùy chọn (Styles & Multilevel List, Căn lề, Đồng bộ font thân bài, Nhận xét lỗi)")
+@router.post("", summary="Xuất 1 file DOCX kết hợp nhiều tùy chọn (Styles & Multilevel List, Căn lề, Đồng bộ định dạng thân bài, Nhận xét lỗi)")
 async def export_combined_docx(
     file: UploadFile = File(..., description="File báo cáo định dạng .docx"),
     preset_id: str = Form("ctu_cict", description="ID của quy chuẩn áp dụng"),
     custom_rules: Optional[str] = Form(None, description="JSON ghi đè thông số tùy biến"),
     apply_styles: bool = Form(False, description="Chuẩn hóa bộ Styles & Multilevel List (không sửa nội dung chữ)"),
     apply_margins: bool = Form(False, description="Tự động căn chỉnh lề trang và khổ giấy chuẩn (giữ nguyên hướng ngang/dọc) cho các Section theo quy chuẩn"),
-    apply_body_font: bool = Form(False, description="Đồng bộ font, cỡ chữ và giãn dòng cho đoạn thân bài"),
+    apply_body_font: bool = Form(False, description="Đồng bộ phông chữ, cỡ chữ, giãn dòng, căn lề, khoảng cách đoạn và thụt đầu dòng cho đoạn thân bài"),
     apply_annotations: bool = Form(False, description="Gắn nhận xét lỗi (Word Review Comments) và highlight"),
     heading_numbering: Optional[str] = Form(None, description="JSON cấu hình đánh số đề mục (bổ trợ cho chuẩn hóa Styles)"),
     check_format: bool = Form(True, description="Bật kiểm tra định dạng khi gắn nhận xét"),
@@ -108,7 +108,7 @@ async def export_combined_docx(
     if not (apply_styles or apply_margins or apply_body_font or apply_annotations):
         raise HTTPException(
             status_code=400,
-            detail="Vui lòng chọn ít nhất một chức năng xuất file (Chuẩn hóa Styles, Căn lề trang, Đồng bộ font thân bài, hoặc Gắn nhận xét lỗi)."
+            detail="Vui lòng chọn ít nhất một chức năng xuất file (Chuẩn hóa Styles, Căn lề trang, Đồng bộ định dạng thân bài, hoặc Gắn nhận xét lỗi)."
         )
 
     content, filename = await read_validated_docx_upload(file)

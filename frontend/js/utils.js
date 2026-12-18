@@ -12,7 +12,7 @@ const KNOWN_PRESET_NAMES = {
 const CATEGORY_DISPLAY_NAMES = {
     vi: {
         PAGE_MARGIN: "Lề trang",
-        TYPOGRAPHY: "Phông chữ",
+        TYPOGRAPHY: "Chính văn",
         HEADING: "Đề mục",
         CAPTION: "Bảng & Hình",
         CITATION: "Trích dẫn"

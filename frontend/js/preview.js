@@ -586,10 +586,12 @@ async function renderDocumentPreview(report, checkFormat = true) {
                 `;
             }).join("");
 
+            const hasPageError = marginIssues.some((m) => m.severity === "ERROR");
+            const diagBadgeCls = hasPageError ? "badge-soft-error" : "badge-soft-warning";
             marginDiagContainer.innerHTML = `
                 <div class="w-full space-y-2">
                     <div class="flex flex-wrap items-center justify-between gap-2">
-                        <span class="px-2 py-0.5 rounded text-[10px] font-bold badge-soft-error shrink-0">${isEn ? "Margin & Page Issues" : "Cần chỉnh lề & khổ giấy"}</span>
+                        <span class="px-2 py-0.5 rounded text-[10px] font-bold ${diagBadgeCls} shrink-0">${isEn ? "Page & Margin Issues" : "Cần chỉnh lề & trang"}</span>
                         <span class="text-[11px] text-subtle">${isEn ? "Standard:" : "Chuẩn:"} ${escapeHtml(paperSize)} • ${marginSpecSummary}</span>
                     </div>
                     <div class="space-y-1.5 text-xs text-body">${sectionsHtml}</div>

@@ -251,11 +251,11 @@ const translations = {
         expHnSepColon: "Dấu hai chấm ( : )",
         expHnSepSpace: "Khoảng trắng",
         expMarginsTitle: "Tự động căn chỉnh lề & khổ giấy",
-        expMarginsDesc: "Tự động đặt lại kích thước lề Trên / Dưới / Trái / Phải và chuẩn hóa khổ giấy (A4, giữ nguyên hướng ngang/dọc) cho tất cả các {section} theo quy chuẩn.",
-        expBodyFontTitle: "Đồng bộ font thân bài",
-        expBodyFontDesc: "Áp dụng font, cỡ chữ, giãn dòng cho đoạn văn thường (giữ nguyên đậm/nghiêng; bỏ qua trang bìa, bảng, công thức & code).",
+        expMarginsDesc: "Tự động đặt lại lề Trên / Dưới / Trái / Phải và chuẩn hóa khổ giấy (giữ nguyên hướng ngang/dọc) cho tất cả các {section} theo quy chuẩn.",
+        expBodyFontTitle: "Đồng bộ định dạng thân bài",
+        expBodyFontDesc: "Áp dụng phông chữ, cỡ chữ, giãn dòng, căn lề, khoảng cách đoạn và thụt đầu dòng cho đoạn văn thường (giữ nguyên đậm/nghiêng; bỏ qua trang bìa, đề mục, bảng, công thức & code).",
         expAnnotTitle: "Gắn nhận xét lỗi vào file",
-        expAnnotDesc: "Đánh dấu màu nhẹ và chèn {comments} tại từng vị trí lỗi để bạn tự kiểm tra và sửa trong Word. Nếu đã bật căn chỉnh lề trang, các nhận xét lỗi lề sẽ tự động bỏ qua.",
+        expAnnotDesc: "Đánh dấu màu nhẹ và chèn {comments} tại từng vị trí lỗi để bạn tự kiểm tra và sửa trong Word. Các lỗi đã được tự động chuẩn hóa ở trên sẽ tự động bỏ qua.",
         expValidationMsg: "Vui lòng chọn ít nhất 1 chức năng để xuất file.",
         btnConfirmExport: "Tạo & Tải file DOCX",
         btnChangeFile: "Đổi file",
@@ -263,9 +263,9 @@ const translations = {
         btnStagingCreateCustom: "Tạo quy chuẩn tùy chỉnh",
         stagingScopeLabel: "Nội dung kiểm tra:",
         checkScopeFormat: "Kiểm tra định dạng",
-        checkScopeFormatDesc: "Lề trang, phông chữ, đề mục ({styles}), bảng & hình",
+        checkScopeFormatDesc: "Lề trang, chính văn, đề mục ({styles}), bảng & hình",
         checkScopeCitation: "Đối soát trích dẫn nguồn",
-        checkScopeCitationDesc: "Đối chiếu trích dẫn trong bài và danh mục tham khảo",
+        checkScopeCitationDesc: "Đối chiếu trích dẫn trong bài, danh mục tham khảo & chú thích",
         alertSelectAtLeastOneScope: "Vui lòng chọn ít nhất một nội dung kiểm tra.",
         btnStartInspection: "Bắt đầu quét kiểm tra",
         btnChangeStagedFile: "Chọn file khác",
@@ -275,7 +275,7 @@ const translations = {
         mobileTabIssues: "Danh sách vấn đề",
 
         // document preview panel
-        previewHeaderTitle: "Xem trước văn bản (Trang A4)",
+        previewHeaderTitle: "Xem trước văn bản",
         previewHeaderHint: "Bấm vào bất kỳ lỗi nào bên phải để cuộn tới vị trí trên văn bản",
         previewRenderingDocx: "Đang dựng bản xem trước văn bản...",
 
@@ -284,7 +284,7 @@ const translations = {
         issuesSuffix: "vấn đề",
         filterAll: "Tất cả",
         filterPageMargin: "Lề trang",
-        filterTypography: "Phông chữ",
+        filterTypography: "Chính văn",
         filterHeading: "Đề mục",
         filterCaption: "Bảng & Hình",
         filterCitation: "Trích dẫn",
@@ -298,7 +298,7 @@ const translations = {
 
         // history modal & page
         historyTitle: "Lịch sử kiểm tra tài liệu",
-        historySubtitle: "Danh sách các tài liệu đã được kiểm tra và chuẩn hóa trên thiết bị này",
+        historySubtitle: "Danh sách các tài liệu đã kiểm tra trên thiết bị này",
         historyBtnNewInspect: "Kiểm tra tài liệu mới",
         historyBtnClearAll: "Xóa tất cả",
         historyStatTotal: "Tổng số tài liệu",
@@ -413,7 +413,7 @@ const translations = {
         expDryRunTitle: "Tóm tắt kế hoạch xuất file",
         expDryRunStyles: "Chuẩn hóa bộ {styles} & {multilevelList}",
         expDryRunMargins: "Căn chỉnh lề & khổ giấy chuẩn theo quy chuẩn",
-        expDryRunBodyFont: "Đồng bộ font, cỡ chữ và giãn dòng thân bài",
+        expDryRunBodyFont: "Đồng bộ định dạng đoạn thân bài (phông, cỡ chữ, giãn dòng, căn lề & thụt dòng)",
         expDryRunComments: "Gắn {comments} lên các lỗi còn lại",
         expDryRunTier2Note: "Lưu ý: các đề mục suy đoán thị giác (chưa đánh số) được giữ nguyên để tránh nhận nhầm."
     },
@@ -523,11 +523,11 @@ const translations = {
         expHnSepColon: "Colon ( : )",
         expHnSepSpace: "Space",
         expMarginsTitle: "Auto-Fix Margins & Paper Size",
-        expMarginsDesc: "Automatically set Top / Bottom / Left / Right margins and normalize paper size (A4, preserving portrait/landscape orientation) across all {sections}.",
-        expBodyFontTitle: "Sync body text font",
-        expBodyFontDesc: "Apply standard font, size, and spacing to body paragraphs (preserves bold/italic; skips cover, tables, math & code).",
+        expMarginsDesc: "Automatically set Top / Bottom / Left / Right margins and normalize paper size (preserving portrait/landscape orientation) across all {sections}.",
+        expBodyFontTitle: "Sync Body Text Formatting",
+        expBodyFontDesc: "Apply standard font, size, line spacing, alignment, paragraph spacing, and first-line indent to body paragraphs (preserves bold/italic; skips cover, headings, tables, math & code).",
         expAnnotTitle: "Attach Issue Comments to File",
-        expAnnotDesc: "Highlight detected issues and insert {comments} at each location for review in Word. If Auto-Fix Page Margins is enabled, margin comments are omitted automatically.",
+        expAnnotDesc: "Highlight detected issues and insert {comments} at each location for review in Word. Issues already fixed by the options above are omitted automatically.",
         expValidationMsg: "Please select at least 1 option to export.",
         btnConfirmExport: "Build & Download DOCX",
         btnChangeFile: "Change File",
@@ -537,7 +537,7 @@ const translations = {
         checkScopeFormat: "Format & Layout Check",
         checkScopeFormatDesc: "Margins, typography, headings ({styles}), captions",
         checkScopeCitation: "Citation & Source Crosscheck",
-        checkScopeCitationDesc: "Crosscheck in-text citations against bibliography (IEEE / APA)",
+        checkScopeCitationDesc: "Crosscheck in-text citations, bibliography & footnotes (IEEE / APA / Footnote)",
         alertSelectAtLeastOneScope: "Please select at least one inspection type.",
         btnStartInspection: "Start Inspection",
         btnChangeStagedFile: "Change File",
@@ -547,7 +547,7 @@ const translations = {
         mobileTabIssues: "Issues List",
 
         // document preview panel
-        previewHeaderTitle: "Document Preview (A4 Canvas)",
+        previewHeaderTitle: "Document Preview",
         previewHeaderHint: "Click any issue card on the right to jump directly to its position",
         previewRenderingDocx: "Rendering document preview...",
 
@@ -570,7 +570,7 @@ const translations = {
 
         // history modal & page
         historyTitle: "Inspection History",
-        historySubtitle: "Documents inspected and formatted on this device",
+        historySubtitle: "Documents inspected on this device",
         historyBtnNewInspect: "Inspect New Document",
         historyBtnClearAll: "Clear All",
         historyStatTotal: "Total Documents",
@@ -685,7 +685,7 @@ const translations = {
         expDryRunTitle: "Export Plan Summary",
         expDryRunStyles: "Normalize {styles} & {multilevelList}",
         expDryRunMargins: "Normalize page margins & paper size according to preset",
-        expDryRunBodyFont: "Sync body text font, size, and spacing",
+        expDryRunBodyFont: "Sync body text formatting (font, size, spacing, alignment & indent)",
         expDryRunComments: "Attach {comments} on remaining issues",
         expDryRunTier2Note: "Note: unnumbered visually-inferred headings are left untouched to avoid false detection."
     }
