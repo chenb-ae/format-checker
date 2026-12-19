@@ -1147,6 +1147,11 @@ html.dark .badge-preset-custom {
     overflow-y: visible;
 }
 
+/* anchor VML absolute shapes (left:0, relative to text/margin) to the page margin box instead of paper edge */
+.docx-preview-host section.docx > article {
+    position: relative;
+}
+
 /* keep Word TOC/LOT/LOF entries clean like Print Layout with viewport-safe dotted leaders */
 .docx-preview-host p[class*="toc"]:not([class*="heading"]),
 .docx-preview-host p[class*="mucluc"]:not([class*="heading"]),

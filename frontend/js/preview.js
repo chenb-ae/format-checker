@@ -1,7 +1,7 @@
 // document preview (docx-preview with hidden JSZip markers and fallback), issues list, and citation verification panel
 
 const DOCX_W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const DOCX_MARKER_RE = /⟪FC_(P|T|SEC)_(\d+)⟫/g;
+const DOCX_MARKER_RE = /⟪FC_(P|T)_(\d+)⟫/g;
 const DOCX_PAGE_TOKEN_RE = /⟪FC_(PGNUM|NUMPAGES)⟫/g;
 let previewRenderEpoch = 0;
 let citationVerifyAbortController = null;
@@ -395,77 +395,14 @@ function removeTrailingPageBreak(pNode) {
     }
 }
 
-// resolve Word Link-to-Previous footers/headers, normalize page breaks, and tag section transitions
-function prepareSectionsAndPagination(xmlDoc, body, stylePbbSet) {
+// normalize explicit pageBreakBefore and next-page section breaks for accurate preview pagination
+function preparePagination(xmlDoc, body, stylePbbSet) {
     const flowNodes = collectBodyFlowNodes(body);
-    const sectPrList = [];
-    for (const node of flowNodes) {
-        if (node.localName === "p") {
-            const pPr = findDirectChild(node, "pPr");
-            const sp = pPr ? findDirectChild(pPr, "sectPr") : null;
-            if (sp) sectPrList.push(sp);
-        }
-    }
-    const bodySectPr = findDirectChild(body, "sectPr");
-    if (bodySectPr) sectPrList.push(bodySectPr);
-
-    const prevFtr = { default: null, first: null, even: null };
-    const prevHdr = { default: null, first: null, even: null };
-    const sectionMeta = [];
-
-    for (const sp of sectPrList) {
-        const curFtr = {};
-        const curHdr = {};
-        for (let c = sp.firstElementChild; c; c = c.nextElementSibling) {
-            if (c.localName === "footerReference") {
-                curFtr[getWordAttr(c, "type") || "default"] = c;
-            } else if (c.localName === "headerReference") {
-                curHdr[getWordAttr(c, "type") || "default"] = c;
-            }
-        }
-        ["default", "first", "even"].forEach((t) => {
-            if (curFtr[t]) {
-                prevFtr[t] = curFtr[t];
-            } else if (prevFtr[t]) {
-                sp.insertBefore(prevFtr[t].cloneNode(true), sp.firstChild);
-            }
-            if (curHdr[t]) {
-                prevHdr[t] = curHdr[t];
-            } else if (prevHdr[t]) {
-                sp.insertBefore(prevHdr[t].cloneNode(true), sp.firstChild);
-            }
-        });
-
-        const titlePg = isWordFlagOn(findDirectChild(sp, "titlePg"));
-        const pgNumType = findDirectChild(sp, "pgNumType");
-        // per OOXML spec, omitted w:fmt defaults to decimal (never inherited across sections)
-        const pgNumFmt = (pgNumType && getWordAttr(pgNumType, "fmt")) || "decimal";
-        const startRaw = pgNumType ? getWordAttr(pgNumType, "start") : null;
-        const pgNumStart = startRaw !== null && startRaw !== "" && !Number.isNaN(parseInt(startRaw, 10))
-            ? parseInt(startRaw, 10)
-            : null;
-
-        sectionMeta.push({
-            titlePg,
-            pgNumFmt,
-            pgNumStart,
-            hasFirstFooter: Boolean(prevFtr.first),
-            hasFirstHeader: Boolean(prevHdr.first)
-        });
-    }
-
-    let currentSecIdx = 0;
-    let markedSecIdx = -1;
     let justBrokePage = true;
     let prevPageBreakNode = null;
 
     for (const node of flowNodes) {
         if (node.localName === "tbl") {
-            if (markedSecIdx < currentSecIdx) {
-                const cellP = findFirstTableCellParagraph(xmlDoc, node);
-                if (cellP) insertHiddenMarkerRun(xmlDoc, cellP, `⟪FC_SEC_${currentSecIdx}⟫`);
-                markedSecIdx = currentSecIdx;
-            }
             justBrokePage = false;
             prevPageBreakNode = null;
             continue;
@@ -500,11 +437,6 @@ function prepareSectionsAndPagination(xmlDoc, body, stylePbbSet) {
             }
         }
 
-        if (markedSecIdx < currentSecIdx) {
-            insertHiddenMarkerRun(xmlDoc, node, `⟪FC_SEC_${currentSecIdx}⟫`);
-            markedSecIdx = currentSecIdx;
-        }
-
         const ownSectPr = pPr ? findDirectChild(pPr, "sectPr") : null;
         if (ownSectPr) {
             const secTypeEl = findDirectChild(ownSectPr, "type");
@@ -521,7 +453,6 @@ function prepareSectionsAndPagination(xmlDoc, body, stylePbbSet) {
                 brRun.appendChild(brEl);
                 node.appendChild(brRun);
             }
-            currentSecIdx += 1;
             justBrokePage = true;
             prevPageBreakNode = null;
         } else if (paragraphEndsWithPageBreak(node)) {
@@ -532,8 +463,6 @@ function prepareSectionsAndPagination(xmlDoc, body, stylePbbSet) {
             prevPageBreakNode = null;
         }
     }
-
-    return sectionMeta;
 }
 
 function findFirstTableCellParagraph(xmlDoc, tblNode) {
@@ -586,7 +515,7 @@ async function buildMarkedDocxBlob(sourceBlob) {
     }
 
     const stylePbbSet = await parseStylePageBreakBefore(zip);
-    const sectionMeta = prepareSectionsAndPagination(xmlDoc, body, stylePbbSet);
+    preparePagination(xmlDoc, body, stylePbbSet);
     await rewriteHeaderFooterPageFields(zip);
 
     // match backend python-docx indexing: 1-based direct <w:p> and <w:tbl> children of <w:body>
@@ -607,35 +536,7 @@ async function buildMarkedDocxBlob(sourceBlob) {
 
     const serialized = new XMLSerializer().serializeToString(xmlDoc);
     zip.file("word/document.xml", serialized);
-    const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
-    return { blob, sectionMeta };
-}
-
-function formatWordPageNumber(num, fmt) {
-    const n = Math.max(1, Number(num) || 1);
-    if (fmt === "lowerRoman" || fmt === "upperRoman") {
-        const pairs = [
-            [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"],
-            [100, "C"], [90, "XC"], [50, "L"], [40, "XL"],
-            [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]
-        ];
-        let rem = n;
-        let out = "";
-        for (const [val, sym] of pairs) {
-            while (rem >= val) {
-                out += sym;
-                rem -= val;
-            }
-        }
-        return fmt === "lowerRoman" ? out.toLowerCase() : out;
-    }
-    if (fmt === "lowerLetter" || fmt === "upperLetter") {
-        const idx = (n - 1) % 26;
-        const rep = Math.floor((n - 1) / 26) + 1;
-        const ch = String.fromCharCode((fmt === "lowerLetter" ? 97 : 65) + idx);
-        return ch.repeat(rep);
-    }
-    return String(n);
+    return zip.generateAsync({ type: "blob", compression: "STORE" });
 }
 
 // replace docx-preview word-spacing tab stops in TOC/LOT/LOF with viewport-safe flexbox dotted leaders
@@ -773,78 +674,43 @@ function normalizeTextboxTabs(container) {
     });
 }
 
-// drop phantom empty pages from sectPr+pageBreakBefore, enforce titlePg, and render real dynamic page numbers
-function applyRenderedPageNumbers(container, sectionMeta) {
-    const sections = Array.from(container.querySelectorAll("section.docx"));
-    sections.forEach((sec) => {
+// drop phantom empty pages and strip dynamic PAGE/NUMPAGES fields so preview never shows misleading estimated page numbers
+function stripPreviewPageNumbers(container) {
+    Array.from(container.querySelectorAll("section.docx")).forEach((sec) => {
         const article = sec.querySelector("article");
         if (article && article.children.length === 0) {
             sec.remove();
+            return;
         }
-    });
 
-    const pages = Array.from(container.querySelectorAll("section.docx"));
-    const totalPages = pages.length;
-    if (totalPages === 0) return;
-
-    let currentSecIdx = 0;
-    let prevSecIdx = -1;
-    let pageNum = 0;
-
-    pages.forEach((page) => {
-        const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
-        let node;
-        let foundSec = null;
-        while ((node = walker.nextNode())) {
-            const val = node.nodeValue || "";
-            if (!val.includes("⟪FC_SEC_")) continue;
-            const matches = val.matchAll(/⟪FC_SEC_(\d+)⟫/g);
-            for (const m of matches) {
-                foundSec = parseInt(m[1], 10);
+        sec.querySelectorAll("header, footer").forEach((hf) => {
+            const tokenNodes = [];
+            const walker = document.createTreeWalker(hf, NodeFilter.SHOW_TEXT);
+            let node;
+            while ((node = walker.nextNode())) {
+                if (node.nodeValue && (node.nodeValue.includes("⟪FC_PGNUM⟫") || node.nodeValue.includes("⟪FC_NUMPAGES⟫"))) {
+                    tokenNodes.push(node);
+                }
             }
-        }
-        if (foundSec !== null) currentSecIdx = foundSec;
+            if (tokenNodes.length === 0) return;
 
-        const meta = (sectionMeta && sectionMeta[currentSecIdx]) || {
-            titlePg: false,
-            pgNumFmt: "decimal",
-            pgNumStart: null,
-            hasFirstFooter: true,
-            hasFirstHeader: true
-        };
+            const touchedParas = new Set();
+            tokenNodes.forEach((tNode) => {
+                const p = tNode.parentElement && tNode.parentElement.closest("p");
+                if (p && hf.contains(p)) touchedParas.add(p);
+                tNode.nodeValue = tNode.nodeValue.replace(DOCX_PAGE_TOKEN_RE, "");
+            });
 
-        const isFirstPageOfSec = currentSecIdx !== prevSecIdx;
-        if (isFirstPageOfSec) {
-            pageNum = meta.pgNumStart !== null ? meta.pgNumStart : (pageNum > 0 ? pageNum + 1 : 1);
-            prevSecIdx = currentSecIdx;
-        } else {
-            pageNum += 1;
-        }
+            // remove footer/header paragraphs that only held page-number labels (e.g. "Trang /", "Page of")
+            touchedParas.forEach((p) => {
+                const leftover = (p.textContent || "").replace(/\b(trang|page|of)\b/gi, "").replace(/[\s/|\-–—·.,:()]+/g, "");
+                if (!leftover) p.remove();
+            });
 
-        // docx-preview falls back to default footer/header when titlePg has no first-page part
-        if (meta.titlePg && isFirstPageOfSec) {
-            if (!meta.hasFirstFooter) {
-                const ftr = page.querySelector("footer");
-                if (ftr) ftr.remove();
+            if (!(hf.textContent || "").trim() && !hf.querySelector("img, svg, table")) {
+                hf.remove();
             }
-            if (!meta.hasFirstHeader) {
-                const hdr = page.querySelector("header");
-                if (hdr) hdr.remove();
-            }
-        }
-
-        const formattedNum = formatWordPageNumber(pageNum, meta.pgNumFmt);
-        const tokenWalker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
-        let tNode;
-        while ((tNode = tokenWalker.nextNode())) {
-            const raw = tNode.nodeValue || "";
-            if (!raw.includes("⟪FC_")) continue;
-            if (raw.includes("⟪FC_PGNUM⟫") || raw.includes("⟪FC_NUMPAGES⟫")) {
-                tNode.nodeValue = raw.replace(DOCX_PAGE_TOKEN_RE, (_, kind) => (
-                    kind === "NUMPAGES" ? String(totalPages) : formattedNum
-                ));
-            }
-        }
+        });
     });
 }
 
@@ -1267,7 +1133,7 @@ async function renderDocumentPreview(report, checkFormat = true) {
 
     let staging = null;
     try {
-        const { blob: markedBlob, sectionMeta } = await buildMarkedDocxBlob(sourceBlob);
+        const markedBlob = await buildMarkedDocxBlob(sourceBlob);
         if (epoch !== previewRenderEpoch) return;
 
         // render into a hidden in-DOM staging container matching mounted width so tab-stop & VML measurements match
@@ -1300,10 +1166,10 @@ async function renderDocumentPreview(report, checkFormat = true) {
             return;
         }
 
-        // normalize TOC leaders, cover textbox tabs, evaluate real page numbers, then strip all hidden markers
+        // normalize TOC leaders, cover textbox tabs, strip estimated page numbers, then strip all hidden markers
         normalizeTocEntries(staging);
         normalizeTextboxTabs(staging);
-        applyRenderedPageNumbers(staging, sectionMeta);
+        stripPreviewPageNumbers(staging);
         mapMarkersAndApplyIssues(staging, paraIssueMap, tableIssueMap, isEn);
         previewContainer.replaceChildren(...staging.childNodes);
         staging.remove();

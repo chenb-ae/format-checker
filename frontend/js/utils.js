@@ -5,8 +5,11 @@ const DUAL_PANE_MIN_WIDTH = 1200;
 const KNOWN_PRESET_NAMES = {
     ctu_cict: "Trường CNTT & TT - ĐH Cần Thơ (CICT)",
     ctu_kinhte: "Trường Kinh tế - ĐH Cần Thơ (CSE)",
+    ctu_ktdien: "Khoa Kỹ thuật điện - Trường Bách khoa - ĐH Cần Thơ",
     ctu_luat: "Khoa Luật - ĐH Cần Thơ",
     ctu_moitruong: "Khoa Môi trường & TNTN - BM. QLMT & TNTN",
+    ctu_sdh_q1799: "Khoa Sau đại học - ĐH Cần Thơ (QĐ 1799 — ThS/TS)",
+    ctu_thuysan: "Trường Thủy sản - ĐH Cần Thơ",
     ctu_tndd: "Khoa Môi trường & TNTN - BM. Tài nguyên Đất đai (2026)"
 };
 
