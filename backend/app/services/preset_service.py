@@ -24,7 +24,7 @@ class PresetService:
         if not self.presets_dir.exists():
             return
 
-        for file_path in self.presets_dir.glob("*.json"):
+        for file_path in sorted(self.presets_dir.glob("*.json")):
             try:
                 with open(file_path, "r", encoding="utf-8") as f:
                     data = json.load(f)

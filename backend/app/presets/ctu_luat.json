@@ -42,10 +42,10 @@
       "level": 1,
       "title_pattern": "^\\d+\\.\\d+",
       "font_family": ["Times New Roman"],
-      "font_size_pt": 14.0,
+      "font_size_pt": 13.0,
       "bold": true,
       "italic": false,
-      "uppercase": true,
+      "uppercase": false,
       "alignment": "LEFT",
       "indent_cm": 0.0
     },
@@ -55,7 +55,18 @@
       "font_family": ["Times New Roman"],
       "font_size_pt": 13.0,
       "bold": true,
-      "italic": false,
+      "italic": true,
+      "uppercase": false,
+      "alignment": "LEFT",
+      "indent_cm": 0.0
+    },
+    {
+      "level": 3,
+      "title_pattern": "^\\d+\\.\\d+\\.\\d+\\.\\d+",
+      "font_family": ["Times New Roman"],
+      "font_size_pt": 13.0,
+      "bold": false,
+      "italic": true,
       "uppercase": false,
       "alignment": "LEFT",
       "indent_cm": 0.0

@@ -1,7 +1,7 @@
 {
   "id": "ctu_moitruong",
-  "name": "Khoa Môi trường & TNTN - Đại học Cần Thơ",
-  "description": "Hướng dẫn trình bày Luận văn tốt nghiệp Bộ môn QLMT & TNTN",
+  "name": "Khoa Môi trường & TNTN - BM. QLMT & TNTN",
+  "description": "Hướng dẫn trình bày Luận văn đại học Bộ môn Quản lý Môi trường & TNTN",
   "faculty": "Khoa Môi trường & Tài nguyên Thiên nhiên",
   "paper_size": "A4",
   "orientation": "PORTRAIT",
@@ -58,7 +58,7 @@
       "italic": false,
       "uppercase": false,
       "alignment": "LEFT",
-      "indent_cm": 0.5
+      "indent_cm": 0.0
     }
   ],
   "caption": {

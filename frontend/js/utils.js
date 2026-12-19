@@ -6,7 +6,8 @@ const KNOWN_PRESET_NAMES = {
     ctu_cict: "Trường CNTT & TT - ĐH Cần Thơ (CICT)",
     ctu_kinhte: "Trường Kinh tế - ĐH Cần Thơ (CSE)",
     ctu_luat: "Khoa Luật - ĐH Cần Thơ",
-    ctu_moitruong: "Khoa Môi trường & TNTN - ĐH Cần Thơ"
+    ctu_moitruong: "Khoa Môi trường & TNTN - BM. QLMT & TNTN",
+    ctu_tndd: "Khoa Môi trường & TNTN - BM. Tài nguyên Đất đai (2026)"
 };
 
 const CATEGORY_DISPLAY_NAMES = {
