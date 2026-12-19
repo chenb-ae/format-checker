@@ -223,6 +223,7 @@ class CaptionInspector:
                     if exp_upper:
                         exp_parts.append("In hoa")
                     exp_parts.append(exp_align)
+                    cap_style_hint = "Caption Table" if is_tbl_cap else "Caption Figure"
                     issues.append(IssueItem(
                         category="CAPTION",
                         severity="WARNING",
@@ -231,7 +232,7 @@ class CaptionInspector:
                         expected=", ".join(exp_parts),
                         actual="; ".join(mismatches),
                         location=LocationInfo(paragraph_index=p_idx, snippet=text_strip[:80]),
-                        suggestion=f"Vào Home → Font / Paragraph: chỉnh cỡ chữ {exp_sz} pt và căn lề {exp_align} cho {label} (hoặc áp dụng lại Style Caption sau khi chuẩn hóa Styles).",
+                        suggestion=f"Vào Home → Font / Paragraph: chỉnh cỡ chữ {exp_sz} pt và căn lề {exp_align} cho {label} (hoặc áp dụng Style '{cap_style_hint}' sau khi chuẩn hóa Styles).",
                         fixable=False,
                     ))
                 continue

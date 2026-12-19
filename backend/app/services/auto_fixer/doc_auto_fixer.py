@@ -32,6 +32,41 @@ ALIGNMENT_MAP = {
     "JUSTIFY": WD_ALIGN_PARAGRAPH.JUSTIFY,
 }
 
+# strict ECMA-376 CT_Lvl child sequence (Word drops the whole level if out of order)
+_LVL_CHILD_ORDER = (
+    qn("w:start"),
+    qn("w:numFmt"),
+    qn("w:lvlRestart"),
+    qn("w:pStyle"),
+    qn("w:isLgl"),
+    qn("w:suff"),
+    qn("w:lvlText"),
+    qn("w:lvlPicBulletId"),
+    qn("w:legacy"),
+    qn("w:lvlJc"),
+    qn("w:pPr"),
+    qn("w:rPr"),
+)
+_LVL_CHILD_RANK = {tag: idx for idx, tag in enumerate(_LVL_CHILD_ORDER)}
+
+
+def _get_or_add_lvl_child(lvl, tag_name: str):
+    """return child element placed in strict ECMA-376 CT_Lvl sequence"""
+    tag_qn = qn(tag_name)
+    child = lvl.find(tag_qn)
+    if child is None:
+        child = OxmlElement(tag_name)
+    rank = _LVL_CHILD_RANK[tag_qn]
+    anchor = next(
+        (el for el in lvl if el is not child and _LVL_CHILD_RANK.get(el.tag, 999) > rank),
+        None,
+    )
+    if anchor is not None:
+        anchor.addprevious(child)
+    elif child.getparent() is None or lvl[-1] is not child:
+        lvl.append(child)
+    return child
+
 
 class DocAutoFixer:
     """configure DOCX styles, multilevel list, and section margins"""
@@ -136,21 +171,69 @@ class DocAutoFixer:
             pf_h.keep_with_next = True
             pf_h.keep_together = True
             pf_h.first_line_indent = Cm(0)
+            # set left_indent even when 0 so firstLine=0 does not leave multilevel list w:left active without hanging
+            pf_h.left_indent = Cm(rule.indent_cm if rule and rule.indent_cm > 0 else 0)
             if lvl == 0 and config.require_chapter_new_page:
                 pf_h.page_break_before = True
-            if rule and rule.indent_cm > 0:
-                pf_h.left_indent = Cm(rule.indent_cm)
 
-        # Caption style
-        if "Caption" in styles:
-            cap_style = styles["Caption"]
-            cap_style.font.name = body_font
-            cap_style.font.size = Pt(config.caption.table_caption_font_size_pt)
-            cap_style.font.bold = config.caption.table_caption_bold
-            cls.set_font_in_rpr(cap_style._element.get_or_add_rPr(), body_font)
-            if cap_style.paragraph_format.line_spacing is None:
-                cap_style.paragraph_format.line_spacing = min(prev_normal_ls, 1.15)
-            cap_style.paragraph_format.first_line_indent = Cm(0)
+        # base Caption style (leave alignment unset so separate table/figure alignments stay intact)
+        base_cap_style = styles["Caption"] if "Caption" in styles else None
+        if base_cap_style is not None:
+            base_cap_style.font.name = body_font
+            base_cap_style.font.size = Pt(config.caption.table_caption_font_size_pt)
+            base_cap_style.font.bold = config.caption.table_caption_bold
+            base_cap_style.font.italic = config.caption.table_caption_italic
+            base_cap_style.font.all_caps = config.caption.table_caption_uppercase
+            cls.set_font_in_rpr(base_cap_style._element.get_or_add_rPr(), body_font)
+            if base_cap_style.paragraph_format.line_spacing is None:
+                base_cap_style.paragraph_format.line_spacing = min(prev_normal_ls, 1.15)
+            base_cap_style.paragraph_format.first_line_indent = Cm(0)
+
+        # child caption styles for separate table and figure formatting
+        cap_specs = (
+            (
+                "Caption Table",
+                config.caption.table_caption_font_size_pt,
+                config.caption.table_caption_bold,
+                config.caption.table_caption_italic,
+                config.caption.table_caption_uppercase,
+                config.caption.table_caption_alignment,
+                config.caption.table_caption_position,
+                WD_ALIGN_PARAGRAPH.LEFT,
+            ),
+            (
+                "Caption Figure",
+                config.caption.figure_caption_font_size_pt,
+                config.caption.figure_caption_bold,
+                config.caption.figure_caption_italic,
+                config.caption.figure_caption_uppercase,
+                config.caption.figure_caption_alignment,
+                config.caption.figure_caption_position,
+                WD_ALIGN_PARAGRAPH.CENTER,
+            ),
+        )
+        for cap_name, c_size, c_bold, c_italic, c_upper, c_align, c_pos, def_align in cap_specs:
+            try:
+                c_style = styles[cap_name]
+            except KeyError:
+                try:
+                    c_style = styles.add_style(cap_name, WD_STYLE_TYPE.PARAGRAPH)
+                except Exception:
+                    continue
+            if base_cap_style is not None and c_style is not base_cap_style:
+                c_style.base_style = base_cap_style
+            c_style.quick_style = True
+            c_style.font.name = body_font
+            c_style.font.size = Pt(c_size)
+            c_style.font.bold = c_bold
+            c_style.font.italic = c_italic
+            c_style.font.all_caps = c_upper
+            cls.set_font_in_rpr(c_style._element.get_or_add_rPr(), body_font)
+            pf_c = c_style.paragraph_format
+            pf_c.alignment = ALIGNMENT_MAP.get((c_align or "").upper(), def_align)
+            pf_c.line_spacing = min(prev_normal_ls, 1.15)
+            pf_c.first_line_indent = Cm(0)
+            pf_c.keep_with_next = str(c_pos or "").upper() == "ABOVE"
 
         # List styles (inherit Normal font/size, keep existing list indents)
         for list_style_name in ("List Paragraph", "List Bullet", "List Number"):
@@ -265,19 +348,44 @@ class DocAutoFixer:
                 resolved_id = doc.styles[s_name].style_id
             heading_style_ids.append(resolved_id)
 
-        # reuse existing abstractNum linked to Heading 1 if present
+        # prefer abstractNum actively bound to Heading 1 in styles.xml before scanning pStyle links
         target_abs = None
         target_abs_id = None
+        bound_h1_num_id = None
         h1_candidates = {heading_style_ids[0], "Heading1"}
-        for abs_elm in numbering_elm.findall(qn("w:abstractNum")):
-            for lvl in abs_elm.findall(qn("w:lvl")):
-                pStyle = lvl.find(qn("w:pStyle"))
-                if pStyle is not None and pStyle.get(qn("w:val")) in h1_candidates:
-                    target_abs = abs_elm
-                    target_abs_id = abs_elm.get(qn("w:abstractNumId"))
+        styles_elm = doc.styles.element
+        for style_elm in styles_elm.findall(qn("w:style")):
+            if style_elm.get(qn("w:styleId")) in h1_candidates:
+                st_ppr = style_elm.find(qn("w:pPr"))
+                st_numpr = st_ppr.find(qn("w:numPr")) if st_ppr is not None else None
+                st_numid = st_numpr.find(qn("w:numId")) if st_numpr is not None else None
+                cand_num_id = st_numid.get(qn("w:val")) if st_numid is not None else None
+                if cand_num_id and cand_num_id != "0":
+                    for num_elm in numbering_elm.findall(qn("w:num")):
+                        if num_elm.get(qn("w:numId")) == cand_num_id:
+                            abs_ref = num_elm.find(qn("w:abstractNumId"))
+                            cand_abs_id = abs_ref.get(qn("w:val")) if abs_ref is not None else None
+                            if cand_abs_id is not None:
+                                for abs_elm in numbering_elm.findall(qn("w:abstractNum")):
+                                    if abs_elm.get(qn("w:abstractNumId")) == cand_abs_id:
+                                        target_abs = abs_elm
+                                        target_abs_id = cand_abs_id
+                                        bound_h1_num_id = cand_num_id
+                                        break
+                            break
+                if target_abs is not None:
                     break
-            if target_abs is not None:
-                break
+
+        if target_abs is None:
+            for abs_elm in numbering_elm.findall(qn("w:abstractNum")):
+                for lvl in abs_elm.findall(qn("w:lvl")):
+                    pStyle = lvl.find(qn("w:pStyle"))
+                    if pStyle is not None and pStyle.get(qn("w:val")) in h1_candidates:
+                        target_abs = abs_elm
+                        target_abs_id = abs_elm.get(qn("w:abstractNumId"))
+                        break
+                if target_abs is not None:
+                    break
 
         had_existing_list = target_abs is not None
 
@@ -304,9 +412,11 @@ class DocAutoFixer:
             tmpl.set(qn("w:val"), f"{int(target_abs_id):08X}")
             target_abs.append(tmpl)
 
-            first_num = numbering_elm.find(qn("w:num"))
-            if first_num is not None:
-                first_num.addprevious(target_abs)
+            abs_anchor = numbering_elm.find(qn("w:num"))
+            if abs_anchor is None:
+                abs_anchor = numbering_elm.find(qn("w:numIdMacAtCleanup"))
+            if abs_anchor is not None:
+                abs_anchor.addprevious(target_abs)
             else:
                 numbering_elm.append(target_abs)
 
@@ -322,11 +432,11 @@ class DocAutoFixer:
         h3_lvl_text = "%1.%2.%3."
 
         lvl_formats = [
-            (0, heading_style_ids[0], h1_lvl_text, h1_num_fmt, None, ind_defaults[0]),
-            (1, heading_style_ids[1], "%1.%2", "decimal", 1, ind_defaults[1]),
-            (2, heading_style_ids[2], h3_lvl_text, "decimal", 2, ind_defaults[2]),
-            (3, heading_style_ids[3], "%1.%2.%3.%4", "decimal", 3, ind_defaults[3]),
-            (4, heading_style_ids[4], "%1.%2.%3.%4.%5", "decimal", 4, ind_defaults[4]),
+            (0, heading_style_ids[0], h1_lvl_text, h1_num_fmt, ind_defaults[0]),
+            (1, heading_style_ids[1], "%1.%2", "decimal", ind_defaults[1]),
+            (2, heading_style_ids[2], h3_lvl_text, "decimal", ind_defaults[2]),
+            (3, heading_style_ids[3], "%1.%2.%3.%4", "decimal", ind_defaults[3]),
+            (4, heading_style_ids[4], "%1.%2.%3.%4.%5", "decimal", ind_defaults[4]),
         ]
 
         existing_lvls = {}
@@ -337,81 +447,60 @@ class DocAutoFixer:
 
         preserve_existing_format = had_existing_list and mode == "preserve"
 
-        for ilvl, pStyle_val, lvlText_val, num_fmt, restart_lvl, def_ind in lvl_formats:
+        for ilvl, pStyle_val, lvlText_val, num_fmt, def_ind in lvl_formats:
             lvl = existing_lvls.get(ilvl)
             is_new_lvl = lvl is None
             if is_new_lvl:
                 lvl = OxmlElement("w:lvl")
                 lvl.set(qn("w:ilvl"), str(ilvl))
-                target_abs.append(lvl)
+                next_lvl = next(
+                    (
+                        el for el in target_abs.findall(qn("w:lvl"))
+                        if (el.get(qn("w:ilvl")) or "").isdigit() and int(el.get(qn("w:ilvl"))) > ilvl
+                    ),
+                    None,
+                )
+                if next_lvl is not None:
+                    next_lvl.addprevious(lvl)
+                else:
+                    target_abs.append(lvl)
 
-            start = lvl.find(qn("w:start"))
-            if start is None:
-                start = OxmlElement("w:start")
-                lvl.append(start)
-            if not preserve_existing_format or is_new_lvl:
-                start.set(qn("w:val"), "1")
+            if preserve_existing_format and not is_new_lvl:
+                # preserve existing level properties verbatim; only ensure pStyle link in schema order
+                pStyle = _get_or_add_lvl_child(lvl, "w:pStyle")
+                pStyle.set(qn("w:val"), pStyle_val)
+                continue
 
-            numFmt = lvl.find(qn("w:numFmt"))
-            if numFmt is None:
-                numFmt = OxmlElement("w:numFmt")
-                lvl.append(numFmt)
-            if not preserve_existing_format or is_new_lvl:
-                numFmt.set(qn("w:val"), num_fmt)
+            _get_or_add_lvl_child(lvl, "w:start").set(qn("w:val"), "1")
+            _get_or_add_lvl_child(lvl, "w:numFmt").set(qn("w:val"), num_fmt)
 
-            pStyle = lvl.find(qn("w:pStyle"))
-            if pStyle is None:
-                pStyle = OxmlElement("w:pStyle")
-                lvl.append(pStyle)
-            pStyle.set(qn("w:val"), pStyle_val)
-
-            suff = lvl.find(qn("w:suff"))
-            if suff is None:
-                suff = OxmlElement("w:suff")
-                lvl.append(suff)
-            suff.set(qn("w:val"), "space")
-
-            lvlText = lvl.find(qn("w:lvlText"))
-            if lvlText is None:
-                lvlText = OxmlElement("w:lvlText")
-                lvl.append(lvlText)
-            if not preserve_existing_format or is_new_lvl:
-                lvlText.set(qn("w:val"), lvlText_val)
-
-            lvlJc = lvl.find(qn("w:lvlJc"))
-            if lvlJc is None:
-                lvlJc = OxmlElement("w:lvlJc")
-                lvl.append(lvlJc)
-            if not preserve_existing_format or is_new_lvl:
-                lvlJc.set(qn("w:val"), "left")
-
+            # omit w:lvlRestart so Word uses default parent-level restart (explicit w:lvlRestart resets levels to 'none' in Word)
             lvlRestart = lvl.find(qn("w:lvlRestart"))
-            if restart_lvl is not None:
-                if lvlRestart is None:
-                    lvlRestart = OxmlElement("w:lvlRestart")
-                    lvl.append(lvlRestart)
-                lvlRestart.set(qn("w:val"), str(restart_lvl))
-            elif lvlRestart is not None:
+            if lvlRestart is not None:
                 lvl.remove(lvlRestart)
 
-            pPr = lvl.find(qn("w:pPr"))
-            if pPr is None:
-                pPr = OxmlElement("w:pPr")
-                lvl.append(pPr)
+            _get_or_add_lvl_child(lvl, "w:pStyle").set(qn("w:val"), pStyle_val)
+            _get_or_add_lvl_child(lvl, "w:suff").set(qn("w:val"), "space")
+            _get_or_add_lvl_child(lvl, "w:lvlText").set(qn("w:val"), lvlText_val)
+            _get_or_add_lvl_child(lvl, "w:lvlJc").set(qn("w:val"), "left")
+
+            pPr = _get_or_add_lvl_child(lvl, "w:pPr")
             ind = pPr.find(qn("w:ind"))
             if ind is None:
-                ind = OxmlElement("w:ind")
+                ind = pPr.get_or_add_ind() if hasattr(pPr, "get_or_add_ind") else OxmlElement("w:ind")
+                if ind.getparent() is None:
+                    pPr.append(ind)
                 ind.set(qn("w:left"), def_ind[0])
                 ind.set(qn("w:hanging"), def_ind[1])
-                pPr.append(ind)
 
         # find or create w:num for target_abs_id
-        target_num_id = None
-        for num in numbering_elm.findall(qn("w:num")):
-            abs_ref = num.find(qn("w:abstractNumId"))
-            if abs_ref is not None and abs_ref.get(qn("w:val")) == target_abs_id:
-                target_num_id = num.get(qn("w:numId"))
-                break
+        target_num_id = bound_h1_num_id
+        if target_num_id is None:
+            for num in numbering_elm.findall(qn("w:num")):
+                abs_ref = num.find(qn("w:abstractNumId"))
+                if abs_ref is not None and abs_ref.get(qn("w:val")) == target_abs_id:
+                    target_num_id = num.get(qn("w:numId"))
+                    break
 
         if target_num_id is None:
             existing_num_ids = [
@@ -425,38 +514,27 @@ class DocAutoFixer:
             abs_ref = OxmlElement("w:abstractNumId")
             abs_ref.set(qn("w:val"), target_abs_id)
             num.append(abs_ref)
-            numbering_elm.append(num)
+            cleanup_elm = numbering_elm.find(qn("w:numIdMacAtCleanup"))
+            if cleanup_elm is not None:
+                cleanup_elm.addprevious(num)
+            else:
+                numbering_elm.append(num)
 
-        # link Heading 1..5 in styles.xml to this numId
-        styles_elm = doc.styles.element
-        for ilvl, pStyle_val, _, _, _, _ in lvl_formats:
+        # link Heading 1..5 in styles.xml to this numId in valid schema order
+        for ilvl, pStyle_val, _, _, _ in lvl_formats:
             for style_elm in styles_elm.findall(qn("w:style")):
                 if style_elm.get(qn("w:styleId")) == pStyle_val:
-                    pPr = style_elm.find(qn("w:pPr"))
-                    if pPr is None:
-                        pPr = OxmlElement("w:pPr")
-                        style_elm.append(pPr)
-                    numPr = pPr.find(qn("w:numPr"))
-                    if numPr is None:
-                        numPr = OxmlElement("w:numPr")
-                        pPr.append(numPr)
+                    pPr = style_elm.get_or_add_pPr()
+                    numPr = pPr.get_or_add_numPr()
 
                     if ilvl > 0:
-                        ilvl_elm = numPr.find(qn("w:ilvl"))
-                        if ilvl_elm is None:
-                            ilvl_elm = OxmlElement("w:ilvl")
-                            numPr.append(ilvl_elm)
-                        ilvl_elm.set(qn("w:val"), str(ilvl))
+                        numPr.get_or_add_ilvl().val = ilvl
                     else:
                         ilvl_elm = numPr.find(qn("w:ilvl"))
                         if ilvl_elm is not None:
                             numPr.remove(ilvl_elm)
 
-                    numId_elm = numPr.find(qn("w:numId"))
-                    if numId_elm is None:
-                        numId_elm = OxmlElement("w:numId")
-                        numPr.append(numId_elm)
-                    numId_elm.set(qn("w:val"), target_num_id)
+                    numPr.get_or_add_numId().val = int(target_num_id)
 
         # suppress auto-numbering on unnumbered Heading 1 sections (e.g. TOC, References, Appendices)
         for p in doc.paragraphs:
