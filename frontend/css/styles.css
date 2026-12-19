@@ -1136,7 +1136,6 @@ html.dark .badge-preset-custom {
     color-scheme: only light;
     background-color: #ffffff !important;
     color: #0f172a;
-    width: 100% !important;
     max-width: 100% !important;
     min-width: 0;
     box-sizing: border-box;
@@ -1146,6 +1145,106 @@ html.dark .badge-preset-custom {
     box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 10px 15px -3px rgba(0, 0, 0, 0.08);
     overflow-x: clip;
     overflow-y: visible;
+}
+
+/* keep Word TOC/LOT/LOF entries clean like Print Layout with viewport-safe dotted leaders */
+.docx-preview-host p[class*="toc"]:not([class*="heading"]),
+.docx-preview-host p[class*="mucluc"]:not([class*="heading"]),
+.docx-preview-host p[class*="tableoffigures"],
+.docx-preview-host p[class*="banghinh"] {
+    text-align: left !important;
+}
+
+.docx-preview-host p[class*="toc"] a,
+.docx-preview-host p[class*="toc"] span:not(.docx-tab-stop),
+.docx-preview-host p[class*="mucluc"] a,
+.docx-preview-host p[class*="mucluc"] span:not(.docx-tab-stop),
+.docx-preview-host p[class*="tableoffigures"] a,
+.docx-preview-host p[class*="tableoffigures"] span:not(.docx-tab-stop),
+.docx-preview-host p[class*="banghinh"] a,
+.docx-preview-host p[class*="banghinh"] span:not(.docx-tab-stop) {
+    text-decoration: none !important;
+    color: inherit !important;
+}
+
+.docx-preview-host p.fc-toc-p {
+    text-indent: 0 !important;
+}
+
+.docx-preview-host .fc-toc-row {
+    display: flex !important;
+    align-items: flex-end !important;
+    gap: 0.25rem !important;
+    width: 100% !important;
+    text-indent: 0 !important;
+}
+
+.docx-preview-host .fc-toc-title {
+    min-width: 0;
+}
+
+.docx-preview-host .fc-toc-leader {
+    flex: 1 1 1rem !important;
+    min-width: 1rem !important;
+    height: 0 !important;
+    line-height: 0 !important;
+    font-size: 0 !important;
+    margin-bottom: 0.28rem !important;
+    border-bottom: 1.25px dotted #1e293b !important;
+    opacity: 0.7;
+    word-spacing: 0 !important;
+    text-decoration: none !important;
+    overflow: hidden !important;
+}
+
+.docx-preview-host .fc-toc-inline-tab {
+    word-spacing: 0 !important;
+    text-decoration: none !important;
+}
+
+.docx-preview-host .fc-toc-page {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+    text-align: right !important;
+}
+
+.docx-preview-host p.fc-tb-p {
+    text-indent: 0 !important;
+    text-align: left !important;
+}
+
+.docx-preview-host .fc-tb-row {
+    display: flex !important;
+    align-items: baseline !important;
+    justify-content: space-between !important;
+    gap: 0.5rem !important;
+    width: 100% !important;
+    text-indent: 0 !important;
+}
+
+.docx-preview-host .fc-tb-left,
+.docx-preview-host .fc-tb-right {
+    white-space: nowrap !important;
+}
+
+.docx-preview-host .fc-tb-right {
+    flex-shrink: 0 !important;
+}
+
+.docx-preview-host .fc-tb-spacer {
+    flex: 1 1 0.5rem !important;
+    min-width: 0.5rem !important;
+    height: 0 !important;
+    font-size: 0 !important;
+    line-height: 0 !important;
+    word-spacing: 0 !important;
+    text-decoration: none !important;
+    overflow: hidden !important;
+}
+
+.docx-preview-host .docx-tab-stop {
+    max-width: 100%;
+    overflow: hidden;
 }
 
 html.dark .docx-preview-host section.docx {

@@ -1,7 +1,8 @@
 // document preview (docx-preview with hidden JSZip markers and fallback), issues list, and citation verification panel
 
 const DOCX_W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const DOCX_MARKER_RE = /⟪FC_(P|T)_(\d+)⟫/g;
+const DOCX_MARKER_RE = /⟪FC_(P|T|SEC)_(\d+)⟫/g;
+const DOCX_PAGE_TOKEN_RE = /⟪FC_(PGNUM|NUMPAGES)⟫/g;
 let previewRenderEpoch = 0;
 let citationVerifyAbortController = null;
 let citationVerifyEpoch = 0;
@@ -121,7 +122,10 @@ function elementHasVisibleContent(el) {
     if (tag === "pPr" || tag === "bookmarkStart" || tag === "bookmarkEnd") return false;
     if (tag === "hyperlink" || tag === "fldSimple" || tag === "sdt") return true;
     // avoid placing markers after a standalone page-break run so breakPages keeps markers on the content page
-    const hasBreak = el.getElementsByTagNameNS(DOCX_W_NS, "br").length > 0;
+    const hasBreak = (
+        el.getElementsByTagNameNS(DOCX_W_NS, "br").length > 0
+        || el.getElementsByTagNameNS(DOCX_W_NS, "lastRenderedPageBreak").length > 0
+    );
     const hasContent = (
         el.getElementsByTagNameNS(DOCX_W_NS, "t").length > 0
         || el.getElementsByTagNameNS(DOCX_W_NS, "drawing").length > 0
@@ -132,6 +136,17 @@ function elementHasVisibleContent(el) {
     return hasContent;
 }
 
+function elementHasPageBreak(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.getElementsByTagNameNS(DOCX_W_NS, "lastRenderedPageBreak").length > 0) return true;
+    const brs = el.getElementsByTagNameNS(DOCX_W_NS, "br");
+    for (let i = 0; i < brs.length; i++) {
+        const t = brs[i].getAttributeNS(DOCX_W_NS, "type") || brs[i].getAttribute("w:type");
+        if (t === "page") return true;
+    }
+    return false;
+}
+
 function insertHiddenMarkerRun(xmlDoc, pNode, markerText) {
     const run = xmlDoc.createElementNS(DOCX_W_NS, "w:r");
     const tNode = xmlDoc.createElementNS(DOCX_W_NS, "w:t");
@@ -140,6 +155,8 @@ function insertHiddenMarkerRun(xmlDoc, pNode, markerText) {
 
     let lastContentChild = null;
     for (let child = pNode.firstElementChild; child; child = child.nextElementSibling) {
+        // stop before a mid-paragraph page break so the marker stays on the page where this paragraph begins
+        if (lastContentChild && elementHasPageBreak(child)) break;
         if (elementHasVisibleContent(child)) {
             lastContentChild = child;
         }
@@ -156,6 +173,367 @@ function insertHiddenMarkerRun(xmlDoc, pNode, markerText) {
     } else {
         pNode.insertBefore(run, pNode.firstChild);
     }
+}
+
+function getWordAttr(el, name) {
+    if (!el) return null;
+    return el.getAttributeNS(DOCX_W_NS, name) ?? el.getAttribute(`w:${name}`);
+}
+
+function isWordFlagOn(el) {
+    if (!el) return false;
+    const val = (getWordAttr(el, "val") || "").toLowerCase();
+    return val !== "0" && val !== "false" && val !== "off";
+}
+
+function findDirectChild(parent, localName) {
+    for (let c = parent.firstElementChild; c; c = c.nextElementSibling) {
+        if (c.localName === localName) return c;
+    }
+    return null;
+}
+
+// collect flow-order paragraphs and tables including those nested inside content controls (<w:sdt>)
+function collectBodyFlowNodes(parent, out = []) {
+    for (let child = parent.firstElementChild; child; child = child.nextElementSibling) {
+        if (child.localName === "p" || child.localName === "tbl") {
+            out.push(child);
+        } else if (child.localName === "sdt") {
+            const sdtContent = findDirectChild(child, "sdtContent");
+            if (sdtContent) collectBodyFlowNodes(sdtContent, out);
+        }
+    }
+    return out;
+}
+
+async function parseStylePageBreakBefore(zip) {
+    const stylesFile = zip.file("word/styles.xml");
+    const result = new Set();
+    if (!stylesFile) return result;
+    const stylesDoc = new DOMParser().parseFromString(await stylesFile.async("string"), "application/xml");
+    if (stylesDoc.getElementsByTagName("parsererror").length > 0) return result;
+
+    const basedOn = {};
+    const directPbb = {};
+    const styles = stylesDoc.getElementsByTagNameNS(DOCX_W_NS, "style");
+    for (let i = 0; i < styles.length; i++) {
+        const st = styles[i];
+        const sid = getWordAttr(st, "styleId");
+        if (!sid) continue;
+        const bo = findDirectChild(st, "basedOn");
+        if (bo) basedOn[sid] = getWordAttr(bo, "val");
+        const pPr = findDirectChild(st, "pPr");
+        const pbb = pPr ? findDirectChild(pPr, "pageBreakBefore") : null;
+        if (pbb) directPbb[sid] = isWordFlagOn(pbb);
+    }
+
+    Object.keys(directPbb).forEach((sid) => {
+        let cur = sid;
+        const seen = new Set();
+        while (cur && !seen.has(cur)) {
+            seen.add(cur);
+            if (Object.prototype.hasOwnProperty.call(directPbb, cur)) {
+                if (directPbb[cur]) result.add(sid);
+                return;
+            }
+            cur = basedOn[cur];
+        }
+    });
+    // also include child styles inheriting pageBreakBefore from a parent style
+    Object.keys(basedOn).forEach((sid) => {
+        if (Object.prototype.hasOwnProperty.call(directPbb, sid)) return;
+        let cur = basedOn[sid];
+        const seen = new Set([sid]);
+        while (cur && !seen.has(cur)) {
+            seen.add(cur);
+            if (Object.prototype.hasOwnProperty.call(directPbb, cur)) {
+                if (directPbb[cur]) result.add(sid);
+                return;
+            }
+            cur = basedOn[cur];
+        }
+    });
+    return result;
+}
+
+// replace cached PAGE / NUMPAGES field text in headers and footers with dynamic tokens
+async function rewriteHeaderFooterPageFields(zip) {
+    const entries = Object.keys(zip.files).filter((name) => /^word\/(footer|header)\d*\.xml$/i.test(name));
+    const serializer = new XMLSerializer();
+
+    for (const name of entries) {
+        const xmlText = await zip.file(name).async("string");
+        if (!/PAGE/i.test(xmlText)) continue;
+        const xmlDoc = new DOMParser().parseFromString(xmlText, "application/xml");
+        if (xmlDoc.getElementsByTagName("parsererror").length > 0) continue;
+
+        let changed = false;
+        const fldSimples = xmlDoc.getElementsByTagNameNS(DOCX_W_NS, "fldSimple");
+        for (let i = 0; i < fldSimples.length; i++) {
+            const fs = fldSimples[i];
+            const instr = getWordAttr(fs, "instr") || "";
+            const token = /\bNUMPAGES\b/i.test(instr) ? "⟪FC_NUMPAGES⟫" : (/\bPAGE\b/i.test(instr) ? "⟪FC_PGNUM⟫" : null);
+            if (!token) continue;
+            const ts = fs.getElementsByTagNameNS(DOCX_W_NS, "t");
+            if (ts.length > 0) {
+                ts[0].textContent = token;
+                for (let k = 1; k < ts.length; k++) ts[k].textContent = "";
+            } else {
+                const run = xmlDoc.createElementNS(DOCX_W_NS, "w:r");
+                const t = xmlDoc.createElementNS(DOCX_W_NS, "w:t");
+                t.textContent = token;
+                run.appendChild(t);
+                fs.appendChild(run);
+            }
+            changed = true;
+        }
+
+        const paras = xmlDoc.getElementsByTagNameNS(DOCX_W_NS, "p");
+        for (let pIdx = 0; pIdx < paras.length; pIdx++) {
+            const p = paras[pIdx];
+            const stack = [];
+            const runs = Array.from(p.childNodes).filter((n) => n.nodeType === 1 && n.localName === "r");
+            for (const run of runs) {
+                const fldChars = run.getElementsByTagNameNS(DOCX_W_NS, "fldChar");
+                if (fldChars.length > 0) {
+                    const fType = getWordAttr(fldChars[0], "fldCharType");
+                    if (fType === "begin") {
+                        stack.push({ instr: "", inResult: false, token: null, wroteToken: false });
+                    } else if (fType === "separate" && stack.length > 0) {
+                        const top = stack[stack.length - 1];
+                        top.inResult = true;
+                        if (/\bNUMPAGES\b/i.test(top.instr)) top.token = "⟪FC_NUMPAGES⟫";
+                        else if (/\bPAGE\b/i.test(top.instr)) top.token = "⟪FC_PGNUM⟫";
+                    } else if (fType === "end" && stack.length > 0) {
+                        const top = stack.pop();
+                        if (top.token && !top.wroteToken) {
+                            const newRun = xmlDoc.createElementNS(DOCX_W_NS, "w:r");
+                            const t = xmlDoc.createElementNS(DOCX_W_NS, "w:t");
+                            t.textContent = top.token;
+                            newRun.appendChild(t);
+                            p.insertBefore(newRun, run);
+                            changed = true;
+                        }
+                    }
+                    continue;
+                }
+
+                if (stack.length === 0) continue;
+                const top = stack[stack.length - 1];
+                if (!top.inResult) {
+                    const instrs = run.getElementsByTagNameNS(DOCX_W_NS, "instrText");
+                    for (let k = 0; k < instrs.length; k++) {
+                        top.instr += instrs[k].textContent || "";
+                    }
+                } else if (top.token) {
+                    const ts = run.getElementsByTagNameNS(DOCX_W_NS, "t");
+                    for (let k = 0; k < ts.length; k++) {
+                        if (!top.wroteToken) {
+                            ts[k].textContent = top.token;
+                            top.wroteToken = true;
+                        } else {
+                            ts[k].textContent = "";
+                        }
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        if (changed) {
+            zip.file(name, serializer.serializeToString(xmlDoc));
+        }
+    }
+}
+
+function stripLeadingLastRenderedPageBreaks(pNode) {
+    for (let child = pNode.firstElementChild; child; child = child.nextElementSibling) {
+        if (child.localName === "pPr" || child.localName === "bookmarkStart" || child.localName === "bookmarkEnd") {
+            continue;
+        }
+        if (child.localName === "r") {
+            const toRemove = [];
+            let hitContent = false;
+            for (let rc = child.firstElementChild; rc; rc = rc.nextElementSibling) {
+                if (rc.localName === "rPr") continue;
+                if (rc.localName === "lastRenderedPageBreak") {
+                    toRemove.push(rc);
+                } else {
+                    hitContent = true;
+                    break;
+                }
+            }
+            toRemove.forEach((n) => n.remove());
+            if (hitContent) break;
+        } else {
+            break;
+        }
+    }
+}
+
+function paragraphEndsWithPageBreak(pNode) {
+    let lastSig = null;
+    for (let child = pNode.firstElementChild; child; child = child.nextElementSibling) {
+        if (child.localName === "pPr" || child.localName === "bookmarkStart" || child.localName === "bookmarkEnd") {
+            continue;
+        }
+        lastSig = child;
+    }
+    if (!lastSig || lastSig.localName !== "r") return false;
+    const brs = lastSig.getElementsByTagNameNS(DOCX_W_NS, "br");
+    for (let i = 0; i < brs.length; i++) {
+        if (getWordAttr(brs[i], "type") === "page") return true;
+    }
+    return false;
+}
+
+function removeTrailingPageBreak(pNode) {
+    if (!pNode) return;
+    const brs = Array.from(pNode.getElementsByTagNameNS(DOCX_W_NS, "br"));
+    for (const br of brs) {
+        if (getWordAttr(br, "type") === "page") br.remove();
+    }
+}
+
+// resolve Word Link-to-Previous footers/headers, normalize page breaks, and tag section transitions
+function prepareSectionsAndPagination(xmlDoc, body, stylePbbSet) {
+    const flowNodes = collectBodyFlowNodes(body);
+    const sectPrList = [];
+    for (const node of flowNodes) {
+        if (node.localName === "p") {
+            const pPr = findDirectChild(node, "pPr");
+            const sp = pPr ? findDirectChild(pPr, "sectPr") : null;
+            if (sp) sectPrList.push(sp);
+        }
+    }
+    const bodySectPr = findDirectChild(body, "sectPr");
+    if (bodySectPr) sectPrList.push(bodySectPr);
+
+    const prevFtr = { default: null, first: null, even: null };
+    const prevHdr = { default: null, first: null, even: null };
+    const sectionMeta = [];
+
+    for (const sp of sectPrList) {
+        const curFtr = {};
+        const curHdr = {};
+        for (let c = sp.firstElementChild; c; c = c.nextElementSibling) {
+            if (c.localName === "footerReference") {
+                curFtr[getWordAttr(c, "type") || "default"] = c;
+            } else if (c.localName === "headerReference") {
+                curHdr[getWordAttr(c, "type") || "default"] = c;
+            }
+        }
+        ["default", "first", "even"].forEach((t) => {
+            if (curFtr[t]) {
+                prevFtr[t] = curFtr[t];
+            } else if (prevFtr[t]) {
+                sp.insertBefore(prevFtr[t].cloneNode(true), sp.firstChild);
+            }
+            if (curHdr[t]) {
+                prevHdr[t] = curHdr[t];
+            } else if (prevHdr[t]) {
+                sp.insertBefore(prevHdr[t].cloneNode(true), sp.firstChild);
+            }
+        });
+
+        const titlePg = isWordFlagOn(findDirectChild(sp, "titlePg"));
+        const pgNumType = findDirectChild(sp, "pgNumType");
+        // per OOXML spec, omitted w:fmt defaults to decimal (never inherited across sections)
+        const pgNumFmt = (pgNumType && getWordAttr(pgNumType, "fmt")) || "decimal";
+        const startRaw = pgNumType ? getWordAttr(pgNumType, "start") : null;
+        const pgNumStart = startRaw !== null && startRaw !== "" && !Number.isNaN(parseInt(startRaw, 10))
+            ? parseInt(startRaw, 10)
+            : null;
+
+        sectionMeta.push({
+            titlePg,
+            pgNumFmt,
+            pgNumStart,
+            hasFirstFooter: Boolean(prevFtr.first),
+            hasFirstHeader: Boolean(prevHdr.first)
+        });
+    }
+
+    let currentSecIdx = 0;
+    let markedSecIdx = -1;
+    let justBrokePage = true;
+    let prevPageBreakNode = null;
+
+    for (const node of flowNodes) {
+        if (node.localName === "tbl") {
+            if (markedSecIdx < currentSecIdx) {
+                const cellP = findFirstTableCellParagraph(xmlDoc, node);
+                if (cellP) insertHiddenMarkerRun(xmlDoc, cellP, `⟪FC_SEC_${currentSecIdx}⟫`);
+                markedSecIdx = currentSecIdx;
+            }
+            justBrokePage = false;
+            prevPageBreakNode = null;
+            continue;
+        }
+
+        const pPr = findDirectChild(node, "pPr");
+        const pStyleEl = pPr ? findDirectChild(pPr, "pStyle") : null;
+        const styleId = pStyleEl ? getWordAttr(pStyleEl, "val") : null;
+        const styleHasPbb = Boolean(styleId && stylePbbSet.has(styleId));
+        const directPbbEl = pPr ? findDirectChild(pPr, "pageBreakBefore") : null;
+        const directHasPbb = isWordFlagOn(directPbbEl);
+
+        let hasVis = false;
+        for (let c = node.firstElementChild; c; c = c.nextElementSibling) {
+            if (elementHasVisibleContent(c)) {
+                hasVis = true;
+                break;
+            }
+        }
+
+        if (justBrokePage || styleHasPbb) {
+            stripLeadingLastRenderedPageBreaks(node);
+        } else if (directHasPbb && !elementHasPageBreak(node)) {
+            const brRun = xmlDoc.createElementNS(DOCX_W_NS, "w:r");
+            const brEl = xmlDoc.createElementNS(DOCX_W_NS, "w:br");
+            brEl.setAttributeNS(DOCX_W_NS, "w:type", "page");
+            brRun.appendChild(brEl);
+            if (pPr) {
+                node.insertBefore(brRun, pPr.nextSibling);
+            } else {
+                node.insertBefore(brRun, node.firstChild);
+            }
+        }
+
+        if (markedSecIdx < currentSecIdx) {
+            insertHiddenMarkerRun(xmlDoc, node, `⟪FC_SEC_${currentSecIdx}⟫`);
+            markedSecIdx = currentSecIdx;
+        }
+
+        const ownSectPr = pPr ? findDirectChild(pPr, "sectPr") : null;
+        if (ownSectPr) {
+            const secTypeEl = findDirectChild(ownSectPr, "type");
+            const secType = (secTypeEl ? getWordAttr(secTypeEl, "val") : "") || "nextPage";
+            // Word collapses a manual page break immediately followed by an empty next-page sectPr into one break
+            if (!hasVis && prevPageBreakNode && secType !== "continuous") {
+                removeTrailingPageBreak(prevPageBreakNode);
+            }
+            // docx-preview skips same-size section breaks when ignoreLastRenderedPageBreak is false unless a page break run is present
+            if (secType !== "continuous" && !paragraphEndsWithPageBreak(node)) {
+                const brRun = xmlDoc.createElementNS(DOCX_W_NS, "w:r");
+                const brEl = xmlDoc.createElementNS(DOCX_W_NS, "w:br");
+                brEl.setAttributeNS(DOCX_W_NS, "w:type", "page");
+                brRun.appendChild(brEl);
+                node.appendChild(brRun);
+            }
+            currentSecIdx += 1;
+            justBrokePage = true;
+            prevPageBreakNode = null;
+        } else if (paragraphEndsWithPageBreak(node)) {
+            justBrokePage = true;
+            prevPageBreakNode = node;
+        } else if (hasVis) {
+            justBrokePage = false;
+            prevPageBreakNode = null;
+        }
+    }
+
+    return sectionMeta;
 }
 
 function findFirstTableCellParagraph(xmlDoc, tblNode) {
@@ -187,7 +565,7 @@ function findFirstTableCellParagraph(xmlDoc, tblNode) {
     return createdP;
 }
 
-// clone originalBlob into a temporary STORE-compressed blob with hidden paragraph/table markers
+// clone originalBlob into a temporary STORE-compressed blob with hidden markers and normalized pagination/fields
 async function buildMarkedDocxBlob(sourceBlob) {
     const bytes = await sourceBlob.arrayBuffer();
     const zip = await window.JSZip.loadAsync(bytes);
@@ -207,6 +585,10 @@ async function buildMarkedDocxBlob(sourceBlob) {
         throw new Error("Missing w:body in word/document.xml");
     }
 
+    const stylePbbSet = await parseStylePageBreakBefore(zip);
+    const sectionMeta = prepareSectionsAndPagination(xmlDoc, body, stylePbbSet);
+    await rewriteHeaderFooterPageFields(zip);
+
     // match backend python-docx indexing: 1-based direct <w:p> and <w:tbl> children of <w:body>
     let pIdx = 0;
     let tblIdx = 0;
@@ -225,7 +607,245 @@ async function buildMarkedDocxBlob(sourceBlob) {
 
     const serialized = new XMLSerializer().serializeToString(xmlDoc);
     zip.file("word/document.xml", serialized);
-    return zip.generateAsync({ type: "blob", compression: "STORE" });
+    const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
+    return { blob, sectionMeta };
+}
+
+function formatWordPageNumber(num, fmt) {
+    const n = Math.max(1, Number(num) || 1);
+    if (fmt === "lowerRoman" || fmt === "upperRoman") {
+        const pairs = [
+            [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"],
+            [100, "C"], [90, "XC"], [50, "L"], [40, "XL"],
+            [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]
+        ];
+        let rem = n;
+        let out = "";
+        for (const [val, sym] of pairs) {
+            while (rem >= val) {
+                out += sym;
+                rem -= val;
+            }
+        }
+        return fmt === "lowerRoman" ? out.toLowerCase() : out;
+    }
+    if (fmt === "lowerLetter" || fmt === "upperLetter") {
+        const idx = (n - 1) % 26;
+        const rep = Math.floor((n - 1) / 26) + 1;
+        const ch = String.fromCharCode((fmt === "lowerLetter" ? 97 : 65) + idx);
+        return ch.repeat(rep);
+    }
+    return String(n);
+}
+
+// replace docx-preview word-spacing tab stops in TOC/LOT/LOF with viewport-safe flexbox dotted leaders
+function normalizeTocEntries(container) {
+    const tocParas = container.querySelectorAll(
+        'p[class*="toc"], p[class*="mucluc"], p[class*="tableoffigures"], p[class*="banghinh"]'
+    );
+    tocParas.forEach((p) => {
+        if (/\btocheading\b/i.test(p.className)) return;
+        const tabSpans = Array.from(p.querySelectorAll(".docx-tab-stop"));
+        if (tabSpans.length === 0) return;
+
+        const lastTab = tabSpans[tabSpans.length - 1];
+        // keep all tab spans mounted inside <p> so docx-preview's delayed refreshTabStops never hits a null closest("p")
+        tabSpans.forEach((ts) => {
+            ts.classList.remove("docx-tab-stop");
+            if (ts !== lastTab) {
+                ts.classList.add("fc-toc-inline-tab");
+                ts.textContent = "\u00a0\u00a0";
+            }
+        });
+
+        const anchor = lastTab.closest("a");
+        const host = (anchor && p.contains(anchor)) ? anchor : p;
+        let tabChild = lastTab;
+        while (tabChild && tabChild.parentNode !== host) {
+            tabChild = tabChild.parentNode;
+        }
+        if (!tabChild) return;
+
+        const titleSpan = document.createElement("span");
+        titleSpan.className = "fc-toc-title";
+        const pageSpan = document.createElement("span");
+        pageSpan.className = "fc-toc-page";
+
+        let seenTab = false;
+        Array.from(host.childNodes).forEach((child) => {
+            if (child === tabChild) {
+                if (tabChild !== lastTab) {
+                    let hit = false;
+                    Array.from(tabChild.childNodes).forEach((sub) => {
+                        if (sub === lastTab || (sub.nodeType === 1 && sub.contains(lastTab))) {
+                            hit = true;
+                        } else if (!hit) {
+                            titleSpan.appendChild(sub);
+                        } else {
+                            pageSpan.appendChild(sub);
+                        }
+                    });
+                }
+                seenTab = true;
+                return;
+            }
+            if (!seenTab) titleSpan.appendChild(child);
+            else pageSpan.appendChild(child);
+        });
+
+        // only convert to leader row when a trailing page number/label actually exists after the tab
+        if (!pageSpan.textContent.trim()) {
+            lastTab.classList.add("fc-toc-inline-tab");
+            lastTab.textContent = "\u00a0";
+            titleSpan.appendChild(lastTab);
+            host.replaceChildren(titleSpan);
+            return;
+        }
+
+        lastTab.className = "fc-toc-leader";
+        lastTab.setAttribute("aria-hidden", "true");
+        // keep one text child so docx-preview's delayed Range.setStart(span, 1) never throws IndexSizeError
+        lastTab.textContent = " ";
+
+        const row = document.createElement("span");
+        row.className = "fc-toc-row";
+        row.append(titleSpan, lastTab, pageSpan);
+        host.replaceChildren(row);
+        p.classList.add("fc-toc-p");
+    });
+}
+
+// prevent 2-column cover textbox lines from wrapping or justifying when web fonts slightly exceed Word tab widths
+function normalizeTextboxTabs(container) {
+    container.querySelectorAll("svg foreignObject p").forEach((p) => {
+        const tabSpans = Array.from(p.querySelectorAll(".docx-tab-stop"));
+        if (tabSpans.length !== 1) return;
+
+        const tab = tabSpans[0];
+        let tabChild = tab;
+        while (tabChild && tabChild.parentNode !== p) {
+            tabChild = tabChild.parentNode;
+        }
+        if (!tabChild) return;
+
+        const leftSpan = document.createElement("span");
+        leftSpan.className = "fc-tb-left";
+        const rightSpan = document.createElement("span");
+        rightSpan.className = "fc-tb-right";
+
+        let seenTab = false;
+        Array.from(p.childNodes).forEach((child) => {
+            if (child === tabChild) {
+                if (tabChild !== tab) {
+                    const leftClone = tabChild.cloneNode(false);
+                    const rightClone = tabChild.cloneNode(false);
+                    let hit = false;
+                    Array.from(tabChild.childNodes).forEach((sub) => {
+                        if (sub === tab || (sub.nodeType === 1 && sub.contains(tab))) {
+                            hit = true;
+                        } else if (!hit) {
+                            leftClone.appendChild(sub);
+                        } else {
+                            rightClone.appendChild(sub);
+                        }
+                    });
+                    if (leftClone.childNodes.length > 0) leftSpan.appendChild(leftClone);
+                    if (rightClone.childNodes.length > 0) rightSpan.appendChild(rightClone);
+                }
+                seenTab = true;
+                return;
+            }
+            if (!seenTab) leftSpan.appendChild(child);
+            else rightSpan.appendChild(child);
+        });
+
+        if (!rightSpan.textContent.trim()) return;
+
+        tab.className = "fc-tb-spacer";
+        tab.setAttribute("aria-hidden", "true");
+        tab.textContent = " ";
+
+        const row = document.createElement("span");
+        row.className = "fc-tb-row";
+        row.append(leftSpan, tab, rightSpan);
+        p.replaceChildren(row);
+        p.classList.add("fc-tb-p");
+    });
+}
+
+// drop phantom empty pages from sectPr+pageBreakBefore, enforce titlePg, and render real dynamic page numbers
+function applyRenderedPageNumbers(container, sectionMeta) {
+    const sections = Array.from(container.querySelectorAll("section.docx"));
+    sections.forEach((sec) => {
+        const article = sec.querySelector("article");
+        if (article && article.children.length === 0) {
+            sec.remove();
+        }
+    });
+
+    const pages = Array.from(container.querySelectorAll("section.docx"));
+    const totalPages = pages.length;
+    if (totalPages === 0) return;
+
+    let currentSecIdx = 0;
+    let prevSecIdx = -1;
+    let pageNum = 0;
+
+    pages.forEach((page) => {
+        const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+        let node;
+        let foundSec = null;
+        while ((node = walker.nextNode())) {
+            const val = node.nodeValue || "";
+            if (!val.includes("⟪FC_SEC_")) continue;
+            const matches = val.matchAll(/⟪FC_SEC_(\d+)⟫/g);
+            for (const m of matches) {
+                foundSec = parseInt(m[1], 10);
+            }
+        }
+        if (foundSec !== null) currentSecIdx = foundSec;
+
+        const meta = (sectionMeta && sectionMeta[currentSecIdx]) || {
+            titlePg: false,
+            pgNumFmt: "decimal",
+            pgNumStart: null,
+            hasFirstFooter: true,
+            hasFirstHeader: true
+        };
+
+        const isFirstPageOfSec = currentSecIdx !== prevSecIdx;
+        if (isFirstPageOfSec) {
+            pageNum = meta.pgNumStart !== null ? meta.pgNumStart : (pageNum > 0 ? pageNum + 1 : 1);
+            prevSecIdx = currentSecIdx;
+        } else {
+            pageNum += 1;
+        }
+
+        // docx-preview falls back to default footer/header when titlePg has no first-page part
+        if (meta.titlePg && isFirstPageOfSec) {
+            if (!meta.hasFirstFooter) {
+                const ftr = page.querySelector("footer");
+                if (ftr) ftr.remove();
+            }
+            if (!meta.hasFirstHeader) {
+                const hdr = page.querySelector("header");
+                if (hdr) hdr.remove();
+            }
+        }
+
+        const formattedNum = formatWordPageNumber(pageNum, meta.pgNumFmt);
+        const tokenWalker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+        let tNode;
+        while ((tNode = tokenWalker.nextNode())) {
+            const raw = tNode.nodeValue || "";
+            if (!raw.includes("⟪FC_")) continue;
+            if (raw.includes("⟪FC_PGNUM⟫") || raw.includes("⟪FC_NUMPAGES⟫")) {
+                tNode.nodeValue = raw.replace(DOCX_PAGE_TOKEN_RE, (_, kind) => (
+                    kind === "NUMPAGES" ? String(totalPages) : formattedNum
+                ));
+            }
+        }
+    });
 }
 
 // expand padding-inline-start past negative hanging indent so border-left never slices numbering or bullets
@@ -564,6 +1184,12 @@ async function renderDocumentPreview(report, checkFormat = true) {
                         label = isEn ? "Page numbering" : "Đánh số trang";
                     } else if (m.code === "PAGE_NUMBER_FORMAT_INVALID") {
                         label = isEn ? "Page number format" : "Định dạng số trang";
+                    } else if (m.code === "PAGE_NUMBER_FRONT_MATTER_FORMAT_INVALID") {
+                        label = isEn ? "Front-matter page numbers" : "Số trang trước Chương 1";
+                    } else if (m.code === "PAGE_NUMBER_START_INVALID") {
+                        label = isEn ? "Chapter 1 start page" : "Số trang bắt đầu Chương 1";
+                    } else if (m.code === "PAGE_NUMBER_SECTION_SPLIT_MISSING") {
+                        label = isEn ? "Section break before Ch. 1" : "Tách Section trước Chương 1";
                     } else {
                         const rawSide = m.code.replace("MARGIN_", "").replace("_INVALID", "");
                         label = sideMap[rawSide] || rawSide;
@@ -641,21 +1267,26 @@ async function renderDocumentPreview(report, checkFormat = true) {
 
     let staging = null;
     try {
-        const markedBlob = await buildMarkedDocxBlob(sourceBlob);
+        const { blob: markedBlob, sectionMeta } = await buildMarkedDocxBlob(sourceBlob);
         if (epoch !== previewRenderEpoch) return;
 
-        // render into a hidden in-DOM staging container so VML getBBox() works without flashing raw markers
+        // render into a hidden in-DOM staging container matching mounted width so tab-stop & VML measurements match
         const stagingHost = previewContainer.parentElement || document.body;
         staging = document.createElement("div");
         staging.className = "docx-preview-host docx-preview-staging";
+        const targetWidth = previewContainer.clientWidth;
+        if (targetWidth > 0) {
+            staging.style.width = `${targetWidth}px`;
+        }
         stagingHost.appendChild(staging);
 
         await window.docx.renderAsync(markedBlob, staging, null, {
             className: "docx",
             inWrapper: true,
-            ignoreWidth: true,
+            ignoreWidth: false,
             ignoreHeight: false,
             breakPages: true,
+            ignoreLastRenderedPageBreak: false,
             experimental: true,
             renderHeaders: true,
             renderFooters: true,
@@ -669,7 +1300,10 @@ async function renderDocumentPreview(report, checkFormat = true) {
             return;
         }
 
-        // strip hidden markers before mounting into the visible preview container
+        // normalize TOC leaders, cover textbox tabs, evaluate real page numbers, then strip all hidden markers
+        normalizeTocEntries(staging);
+        normalizeTextboxTabs(staging);
+        applyRenderedPageNumbers(staging, sectionMeta);
         mapMarkersAndApplyIssues(staging, paraIssueMap, tableIssueMap, isEn);
         previewContainer.replaceChildren(...staging.childNodes);
         staging.remove();
@@ -729,10 +1363,19 @@ function renderIssuesList(issues) {
     if (countLabel) {
         const suffix = window.i18n ? window.i18n.t("issuesSuffix") : (isEn ? "issues" : "vấn đề");
         if (effectiveFilter === "ALL" && marginCount > 0) {
-            const marginNote = isEn
-                ? ` (+${marginCount} ${marginCount === 1 ? "margin issue" : "margin issues"})`
-                : ` (+${marginCount} lỗi lề)`;
-            countLabel.textContent = `${filtered.length} ${suffix}${marginNote}`;
+            const hasPageNumIssue = allMarginIssues.some((m) => m.code && m.code.startsWith("PAGE_NUMBER_"));
+            const marginNote = hasPageNumIssue
+                ? (isEn
+                    ? `(+${marginCount} ${marginCount === 1 ? "margin & page issue" : "margin & page issues"})`
+                    : `(+${marginCount} lỗi lề & trang)`)
+                : (isEn
+                    ? `(+${marginCount} ${marginCount === 1 ? "margin issue" : "margin issues"})`
+                    : `(+${marginCount} lỗi lề)`);
+            countLabel.innerHTML = `${filtered.length} ${escapeHtml(suffix)} <button type="button" class="text-link hover:underline font-medium cursor-pointer" data-jump-margin-diag="1" title="${escapeHtml(isEn ? "View margin & page numbering diagnostics above preview" : "Xem chi tiết lỗi lề & số trang ở khung trên bản xem trước")}">${escapeHtml(marginNote)}</button>`;
+            const jumpBtn = countLabel.querySelector("[data-jump-margin-diag]");
+            if (jumpBtn) {
+                jumpBtn.addEventListener("click", () => jumpToIssueLocation({ category: "PAGE_MARGIN" }));
+            }
         } else {
             countLabel.textContent = `${filtered.length} ${suffix}`;
         }

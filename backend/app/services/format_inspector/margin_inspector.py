@@ -66,6 +66,12 @@ class MarginInspector:
 
             pg_num = sect_pr.find(qn("w:pgNumType"))
             pg_fmt = (pg_num.get(qn("w:fmt")) or "decimal") if pg_num is not None else "decimal"
+            pg_start = None
+            if pg_num is not None and pg_num.get(qn("w:start")) is not None:
+                try:
+                    pg_start = int(pg_num.get(qn("w:start")))
+                except ValueError:
+                    pg_start = None
 
             normal_has = cur_hdr or cur_ftr
             first_has = cur_fhdr or cur_fftr
@@ -76,6 +82,7 @@ class MarginInspector:
                 "first_has_page": first_has,
                 "has_any_page": normal_has or (has_title_pg and first_has),
                 "pg_fmt": pg_fmt,
+                "pg_start": pg_start,
             })
 
         any_page_field = any(s["has_any_page"] for s in sec_infos)
@@ -129,32 +136,146 @@ class MarginInspector:
             ))
             return issues
 
-        # check main body section uses Arabic decimal numbering when multi-section numbering is present
-        if len(sec_infos) >= 2:
-            main_sec_idx = None
-            if doc_struct is not None:
+        # locate Chapter 1 section and any front-matter items (TOC / unnumbered headings) before it
+        first_ch = None
+        front_item_secs = set()
+        if doc_struct is not None:
+            for h in doc_struct.all_headings:
+                if h.level == 1 and not StructureExtractor.UNNUMBERED_SECTION_PATTERN.match(h.text.strip()):
+                    first_ch = h
+                    break
+            if first_ch is not None:
                 for h in doc_struct.all_headings:
-                    if h.level == 1 and not StructureExtractor.UNNUMBERED_SECTION_PATTERN.match(h.text.strip()):
-                        main_sec_idx = h.section_index
-                        break
-            if main_sec_idx is None:
-                numbered_content = [s for s in content_secs if s["has_any_page"]]
-                if numbered_content:
-                    main_sec_idx = numbered_content[-1]["index"]
-            if main_sec_idx is not None and 1 <= main_sec_idx <= len(sec_infos):
-                main_sec = sec_infos[main_sec_idx - 1]
-                if main_sec["has_any_page"] and main_sec["pg_fmt"].lower() != "decimal":
+                    if h.level == 1 and h.paragraph_index < first_ch.paragraph_index:
+                        front_item_secs.add(h.section_index)
+                toc_p = doc_struct.toc_paragraph_index
+                if toc_p is not None and toc_p < first_ch.paragraph_index:
+                    front_item_secs.add(para_sec_map.get(toc_p, 1))
+
+        main_sec_idx = first_ch.section_index if first_ch is not None else None
+        if main_sec_idx is None:
+            numbered_content = [s for s in content_secs if s["has_any_page"]]
+            if numbered_content:
+                main_sec_idx = numbered_content[-1]["index"]
+
+        if main_sec_idx is None or not (1 <= main_sec_idx <= len(sec_infos)):
+            return issues
+
+        main_sec = sec_infos[main_sec_idx - 1]
+        front_secs_before_main = [
+            s for s in content_secs
+            if s["index"] < main_sec_idx
+        ]
+
+        # 1. check front matter before Chapter 1 is split into its own section
+        if front_item_secs and not front_secs_before_main and main_sec_idx in front_item_secs:
+            issues.append(IssueItem(
+                category="PAGE_MARGIN",
+                severity="WARNING",
+                code="PAGE_NUMBER_SECTION_SPLIT_MISSING",
+                message=(
+                    f"Phần {main_sec_idx}: Các mục mở đầu (Mục lục, Lời cảm ơn, Tóm tắt...) đang nằm chung Section "
+                    f"với Chương 1 nên không thể đánh số La Mã (i, ii...) riêng trước Chương 1."
+                ),
+                expected="Tách Section Break (Next Page) trước Chương 1",
+                actual="Mở đầu và Chương 1 dùng chung 1 Section",
+                location=LocationInfo(section_index=main_sec_idx),
+                suggestion="Đặt con trỏ trước Chương 1 → Layout → Breaks → Next Page để tách Section riêng, sau đó tắt 'Link to Previous' ở Footer.",
+                fixable=False,
+            ))
+
+        # 2. check front-matter sections before Chapter 1 use lowercase Roman numerals (i, ii, iii...)
+        for f_sec in front_secs_before_main:
+            # skip section 1 when it uses titlePg without normal-page numbering (cover-only edge case)
+            f_has_page = f_sec["normal_has_page"] if (f_sec["index"] == 1 and cover_has_sec1 and f_sec["has_title_pg"]) else f_sec["has_any_page"]
+            if not f_has_page:
+                if f_sec["index"] > 1:
                     issues.append(IssueItem(
                         category="PAGE_MARGIN",
                         severity="WARNING",
-                        code="PAGE_NUMBER_FORMAT_INVALID",
-                        message=f"Phần {main_sec['index']} (Nội dung chính) đang dùng định dạng số trang '{main_sec['pg_fmt']}' thay vì số Ả Rập (1, 2, 3...).",
-                        expected="decimal (1, 2, 3...)",
-                        actual=main_sec["pg_fmt"],
-                        location=LocationInfo(section_index=main_sec["index"]),
-                        suggestion="Vào Insert → Page Number → Format Page Numbers: chọn định dạng 1, 2, 3... cho phần nội dung chính.",
+                        code="PAGE_NUMBER_MISSING",
+                        message=f"Phần {f_sec['index']} (Mở đầu trước Chương 1) chưa có trường đánh số trang (PAGE) trong Header/Footer.",
+                        expected="Có đánh số trang La Mã (i, ii, iii...)",
+                        actual="Chưa có trường PAGE",
+                        location=LocationInfo(section_index=f_sec["index"]),
+                        suggestion="Vào Insert → Page Number để chèn số trang La Mã thường (i, ii, iii...) cho phần mở đầu trước Chương 1.",
                         fixable=False,
                     ))
+                continue
+            if f_sec["pg_fmt"].lower() != "lowerroman":
+                issues.append(IssueItem(
+                    category="PAGE_MARGIN",
+                    severity="WARNING",
+                    code="PAGE_NUMBER_FRONT_MATTER_FORMAT_INVALID",
+                    message=(
+                        f"Phần {f_sec['index']} (Trước Chương 1) đang dùng định dạng số trang '{f_sec['pg_fmt']}' "
+                        f"thay vì chữ số La Mã thường (i, ii, iii...)."
+                    ),
+                    expected="lowerRoman (i, ii, iii...)",
+                    actual=f_sec["pg_fmt"],
+                    location=LocationInfo(section_index=f_sec["index"]),
+                    suggestion="Vào Insert → Page Number → Format Page Numbers: chọn định dạng i, ii, iii... cho phần mở đầu trước Chương 1.",
+                    fixable=False,
+                ))
+
+        # 3. check main body section (starting at Chapter 1): has PAGE, decimal format, and starts at 1
+        if not main_sec["has_any_page"]:
+            issues.append(IssueItem(
+                category="PAGE_MARGIN",
+                severity="WARNING",
+                code="PAGE_NUMBER_MISSING",
+                message=f"Phần {main_sec['index']} (Từ Chương 1 trở đi) chưa có trường đánh số trang (PAGE) trong Header/Footer.",
+                expected="Có đánh số trang Ả Rập (1, 2, 3...) từ Chương 1",
+                actual="Chưa có trường PAGE",
+                location=LocationInfo(section_index=main_sec["index"]),
+                suggestion="Vào Insert → Page Number để đánh số trang (1, 2, 3...) cho phần nội dung chính từ Chương 1.",
+                fixable=False,
+            ))
+        else:
+            if main_sec["pg_fmt"].lower() != "decimal":
+                issues.append(IssueItem(
+                    category="PAGE_MARGIN",
+                    severity="WARNING",
+                    code="PAGE_NUMBER_FORMAT_INVALID",
+                    message=f"Phần {main_sec['index']} (Nội dung chính) đang dùng định dạng số trang '{main_sec['pg_fmt']}' thay vì số Ả Rập (1, 2, 3...).",
+                    expected="decimal (1, 2, 3...)",
+                    actual=main_sec["pg_fmt"],
+                    location=LocationInfo(section_index=main_sec["index"]),
+                    suggestion="Vào Insert → Page Number → Format Page Numbers: chọn định dạng 1, 2, 3... cho phần nội dung chính.",
+                    fixable=False,
+                ))
+            start_invalid = (
+                (main_sec_idx > 1 and main_sec["pg_start"] != 1)
+                or (main_sec_idx == 1 and main_sec["pg_start"] is not None and main_sec["pg_start"] != 1)
+            )
+            if start_invalid:
+                actual_start = "Tiếp nối phần trước" if main_sec["pg_start"] is None else f"Bắt đầu từ {main_sec['pg_start']}"
+                issues.append(IssueItem(
+                    category="PAGE_MARGIN",
+                    severity="WARNING",
+                    code="PAGE_NUMBER_START_INVALID",
+                    message=f"Phần {main_sec['index']} (Từ Chương 1) chưa đặt lại số trang bắt đầu từ 1 ({actual_start}).",
+                    expected="Bắt đầu từ 1 (Start at: 1)",
+                    actual=actual_start,
+                    location=LocationInfo(section_index=main_sec["index"]),
+                    suggestion="Vào Insert → Page Number → Format Page Numbers: chọn 'Start at: 1' ở Section bắt đầu Chương 1.",
+                    fixable=False,
+                ))
+
+        # 4. check subsequent body sections after Chapter 1 keep decimal format
+        for b_sec in sec_infos[main_sec_idx:]:
+            if b_sec["has_any_page"] and b_sec["pg_fmt"].lower() != "decimal":
+                issues.append(IssueItem(
+                    category="PAGE_MARGIN",
+                    severity="WARNING",
+                    code="PAGE_NUMBER_FORMAT_INVALID",
+                    message=f"Phần {b_sec['index']} (Nội dung chính) đang dùng định dạng số trang '{b_sec['pg_fmt']}' thay vì số Ả Rập (1, 2, 3...).",
+                    expected="decimal (1, 2, 3...)",
+                    actual=b_sec["pg_fmt"],
+                    location=LocationInfo(section_index=b_sec["index"]),
+                    suggestion="Vào Insert → Page Number → Format Page Numbers: chọn định dạng 1, 2, 3... cho phần nội dung chính.",
+                    fixable=False,
+                ))
 
         return issues
 

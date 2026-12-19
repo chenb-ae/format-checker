@@ -5,6 +5,7 @@
   "faculty": "Trường Công nghệ Thông tin & Truyền thông",
   "paper_size": "A4",
   "orientation": "PORTRAIT",
+  "require_page_numbering": true,
   "page_margin": {
     "top_cm": 2.0,
     "bottom_cm": 2.0,
