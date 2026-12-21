@@ -996,12 +996,10 @@ function openPresetEditor(mode = "edit", sourceId = null) {
     }
 
     clearPresetEditError();
-    ["cpMarginsDetails", "cpBodyDetails", "cpHeadingsDetails", "cpCitationDetails"].forEach((id) => {
+    ["cpMarginsDetails", "cpBodyDetails", "cpHeadingsDetails", "cpCaptionDetails", "cpCitationDetails"].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.open = true;
     });
-    const capDetails = document.getElementById("cpCaptionDetails");
-    if (capDetails) capDetails.open = false;
     syncPresetModalChrome();
     updateLiveEditPreview();
     if (!modal.open) modal.showModal();
@@ -1124,12 +1122,10 @@ function openPresetModal(initialPresetId = null, opts = {}) {
     presetModalMode = "view";
     editingSourcePreset = null;
     clearPresetEditError();
-    ["cpMarginsDetails", "cpBodyDetails", "cpHeadingsDetails", "cpCitationDetails"].forEach((id) => {
+    ["cpMarginsDetails", "cpBodyDetails", "cpHeadingsDetails", "cpCaptionDetails", "cpCitationDetails"].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.open = true;
     });
-    const capDetails = document.getElementById("cpCaptionDetails");
-    if (capDetails) capDetails.open = false;
     syncPresetModalChrome();
 
     const selectedId = populatePresetModalSelect(initialPresetId);

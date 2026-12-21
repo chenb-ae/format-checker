@@ -505,6 +505,67 @@ function findFirstTableCellParagraph(xmlDoc, tblNode) {
     return createdP;
 }
 
+function hasLatinFontAttr(rFonts) {
+    if (!rFonts) return false;
+    return Boolean(
+        getWordAttr(rFonts, "ascii")
+        || getWordAttr(rFonts, "hAnsi")
+        || getWordAttr(rFonts, "asciiTheme")
+        || getWordAttr(rFonts, "hAnsiTheme")
+    );
+}
+
+// copy missing style rPr (font, bold, italic, caps, size, color) onto style-linked <w:lvl> so ::before matches Word
+function inheritStyleRunPropsOnLvl(lvlEl, styleId, styleById, numDoc) {
+    if (!styleId || !styleById.has(styleId)) return false;
+    const inherited = {};
+    const visited = new Set();
+    let curId = styleId;
+    while (curId && !visited.has(curId) && styleById.has(curId)) {
+        visited.add(curId);
+        const st = styleById.get(curId);
+        const rPr = findDirectChild(st, "rPr");
+        if (rPr) {
+            if (!inherited.rFonts) {
+                const rf = findDirectChild(rPr, "rFonts");
+                if (hasLatinFontAttr(rf)) inherited.rFonts = rf;
+            }
+            for (const tag of ["b", "i", "caps", "sz", "color"]) {
+                if (!inherited[tag]) {
+                    const el = findDirectChild(rPr, tag);
+                    if (el) inherited[tag] = el;
+                }
+            }
+        }
+        const basedOn = findDirectChild(st, "basedOn");
+        curId = basedOn ? getWordAttr(basedOn, "val") : null;
+    }
+
+    if (Object.keys(inherited).length === 0) return false;
+    let lvlRpr = findDirectChild(lvlEl, "rPr");
+    let changed = false;
+    if (!lvlRpr) {
+        lvlRpr = numDoc.createElementNS(DOCX_W_NS, "w:rPr");
+        lvlEl.appendChild(lvlRpr);
+    }
+
+    if (inherited.rFonts) {
+        const curRf = findDirectChild(lvlRpr, "rFonts");
+        if (!hasLatinFontAttr(curRf)) {
+            if (curRf) curRf.remove();
+            lvlRpr.insertBefore(numDoc.importNode(inherited.rFonts, true), lvlRpr.firstChild);
+            changed = true;
+        }
+    }
+    for (const tag of ["b", "i", "caps", "sz", "color"]) {
+        if (inherited[tag] && !findDirectChild(lvlRpr, tag)) {
+            lvlRpr.appendChild(numDoc.importNode(inherited[tag], true));
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 // workaround for docx-preview mapping abstractNumId->numId 1:1 (which drops earlier numIds sharing an abstractNum)
 async function normalizePreviewNumbering(zip, xmlDoc) {
     const numFile = zip.file("word/numbering.xml");
@@ -513,12 +574,15 @@ async function normalizePreviewNumbering(zip, xmlDoc) {
     if (numDoc.getElementsByTagName("parsererror").length > 0) return;
 
     const styleNumIds = new Set();
+    const styleById = new Map();
     const stylesFile = zip.file("word/styles.xml");
     if (stylesFile) {
         const stylesDoc = new DOMParser().parseFromString(await stylesFile.async("string"), "application/xml");
         if (stylesDoc.getElementsByTagName("parsererror").length === 0) {
             const stList = stylesDoc.getElementsByTagNameNS(DOCX_W_NS, "style");
             for (let i = 0; i < stList.length; i++) {
+                const sid = getWordAttr(stList[i], "styleId");
+                if (sid) styleById.set(sid, stList[i]);
                 const pPr = findDirectChild(stList[i], "pPr");
                 const numPr = pPr ? findDirectChild(pPr, "numPr") : null;
                 const numIdEl = numPr ? findDirectChild(numPr, "numId") : null;
@@ -531,12 +595,23 @@ async function normalizePreviewNumbering(zip, xmlDoc) {
     const absMap = new Map();
     let maxAbsId = 0;
     const absList = Array.from(numDoc.getElementsByTagNameNS(DOCX_W_NS, "abstractNum"));
+    let numberingDirty = false;
     for (const absEl of absList) {
         const absId = getWordAttr(absEl, "abstractNumId");
         if (absId == null) continue;
         absMap.set(absId, absEl);
         const n = parseInt(absId, 10);
         if (Number.isFinite(n) && n > maxAbsId) maxAbsId = n;
+        if (styleById.size > 0) {
+            const lvls = absEl.getElementsByTagNameNS(DOCX_W_NS, "lvl");
+            for (let i = 0; i < lvls.length; i++) {
+                const ps = findDirectChild(lvls[i], "pStyle");
+                const sid = ps ? getWordAttr(ps, "val") : null;
+                if (sid && inheritStyleRunPropsOnLvl(lvls[i], sid, styleById, numDoc)) {
+                    numberingDirty = true;
+                }
+            }
+        }
     }
 
     const numsByAbs = new Map();
@@ -551,7 +626,6 @@ async function normalizePreviewNumbering(zip, xmlDoc) {
     }
 
     const numIdRemap = new Map();
-    let numberingDirty = false;
     const numberingRoot = numDoc.documentElement;
     const firstNumEl = numList[0] || null;
 
@@ -605,6 +679,20 @@ async function normalizePreviewNumbering(zip, xmlDoc) {
     }
 }
 
+// drop stray eastAsia-only font hints on non-CJK runs so docx-preview inherits the Latin style font like Word
+function stripStrayEastAsiaFonts(xmlDoc) {
+    const cjkRe = /[\u3000-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
+    const runs = xmlDoc.getElementsByTagNameNS(DOCX_W_NS, "r");
+    for (let i = 0; i < runs.length; i++) {
+        const rPr = findDirectChild(runs[i], "rPr");
+        const rFonts = rPr ? findDirectChild(rPr, "rFonts") : null;
+        if (!rFonts || hasLatinFontAttr(rFonts) || !getWordAttr(rFonts, "eastAsia")) continue;
+        if (cjkRe.test(runs[i].textContent || "")) continue;
+        rFonts.removeAttributeNS(DOCX_W_NS, "eastAsia");
+        rFonts.removeAttribute("w:eastAsia");
+    }
+}
+
 // unwrap cached <w:fldSimple> runs (e.g. STYLEREF/SEQ in captions) because docx-preview drops SimpleField children
 function unwrapPreviewSimpleFields(xmlDoc) {
     const fields = Array.from(xmlDoc.getElementsByTagNameNS(DOCX_W_NS, "fldSimple"));
@@ -643,6 +731,7 @@ async function buildMarkedDocxBlob(sourceBlob) {
     const stylePbbSet = await parseStylePageBreakBefore(zip);
     const syntheticBreakNodes = preparePagination(xmlDoc, body, stylePbbSet);
     await normalizePreviewNumbering(zip, xmlDoc);
+    stripStrayEastAsiaFonts(xmlDoc);
     unwrapPreviewSimpleFields(xmlDoc);
     await rewriteHeaderFooterPageFields(zip);
 

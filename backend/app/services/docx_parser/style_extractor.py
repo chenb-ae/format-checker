@@ -469,23 +469,25 @@ def _get_theme_font(doc, theme_hint: str = "minor") -> Optional[str]:
     return result
 
 
-def _get_rpr_font_name(rPr, doc=None) -> Optional[str]:
+def _get_rpr_font_name(rPr, doc=None, include_fallback: bool = False) -> Optional[str]:
     if rPr is None:
         return None
     rFonts = rPr.find(qn("w:rFonts"))
     if rFonts is None:
         return None
-    # prioritize Latin attributes and Latin theme fonts over cs/eastAsia
-    for attr in ("w:ascii", "w:hAnsi"):
-        val = rFonts.get(qn(attr))
-        if val:
-            return val
-    for theme_attr in ("w:asciiTheme", "w:hAnsiTheme"):
-        t_val = rFonts.get(qn(theme_attr))
-        if t_val:
-            resolved = _get_theme_font(doc, t_val)
-            if resolved:
-                return resolved
+    # OOXML font slots inherit independently; resolve Latin slots across the whole style chain before cs/eastAsia fallback
+    if not include_fallback:
+        for attr in ("w:ascii", "w:hAnsi"):
+            val = rFonts.get(qn(attr))
+            if val:
+                return val
+        for theme_attr in ("w:asciiTheme", "w:hAnsiTheme"):
+            t_val = rFonts.get(qn(theme_attr))
+            if t_val:
+                resolved = _get_theme_font(doc, t_val)
+                if resolved:
+                    return resolved
+        return None
     for attr in ("w:cs", "w:eastAsia"):
         val = rFonts.get(qn(attr))
         if val:
@@ -509,29 +511,38 @@ def get_effective_font_name(run, paragraph, doc) -> str:
         return run.font.name
 
     rPr = run._r.find(qn("w:rPr"))
-    r_font = _get_rpr_font_name(rPr, doc)
+    r_font = _get_rpr_font_name(rPr, doc, include_fallback=False)
     if r_font:
         return r_font
 
-    for curr in _iter_style_chain(paragraph):
+    style_chain = list(_iter_style_chain(paragraph))
+    for curr in style_chain:
         if curr.font and curr.font.name:
             return curr.font.name
         s_rpr = curr._element.find(qn("w:rPr"))
-        s_font = _get_rpr_font_name(s_rpr, doc)
+        s_font = _get_rpr_font_name(s_rpr, doc, include_fallback=False)
         if s_font:
             return s_font
 
     normal_style = _get_normal_style(doc)
+    normal_rpr = normal_style._element.find(qn("w:rPr")) if normal_style is not None else None
     if normal_style is not None:
         if normal_style.font and normal_style.font.name:
             return normal_style.font.name
-        n_font = _get_rpr_font_name(normal_style._element.find(qn("w:rPr")), doc)
+        n_font = _get_rpr_font_name(normal_rpr, doc, include_fallback=False)
         if n_font:
             return n_font
 
-    dd_font = _get_rpr_font_name(_get_doc_defaults_rpr(doc), doc)
+    dd_rpr = _get_doc_defaults_rpr(doc)
+    dd_font = _get_rpr_font_name(dd_rpr, doc, include_fallback=False)
     if dd_font:
         return dd_font
+
+    # fallback to cs/eastAsia only when no Latin font exists anywhere in the inheritance chain
+    for cand_rpr in (rPr, *(s._element.find(qn("w:rPr")) for s in style_chain), normal_rpr, dd_rpr):
+        fb_font = _get_rpr_font_name(cand_rpr, doc, include_fallback=True)
+        if fb_font:
+            return fb_font
 
     theme_minor = _get_theme_font(doc, "minor")
     if theme_minor:
