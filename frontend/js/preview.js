@@ -347,6 +347,7 @@ async function rewriteHeaderFooterPageFields(zip) {
 }
 
 function stripLeadingLastRenderedPageBreaks(pNode) {
+    let removed = false;
     for (let child = pNode.firstElementChild; child; child = child.nextElementSibling) {
         if (child.localName === "pPr" || child.localName === "bookmarkStart" || child.localName === "bookmarkEnd") {
             continue;
@@ -363,12 +364,16 @@ function stripLeadingLastRenderedPageBreaks(pNode) {
                     break;
                 }
             }
-            toRemove.forEach((n) => n.remove());
+            if (toRemove.length > 0) {
+                removed = true;
+                toRemove.forEach((n) => n.remove());
+            }
             if (hitContent) break;
         } else {
             break;
         }
     }
+    return removed;
 }
 
 function paragraphEndsWithPageBreak(pNode) {
@@ -398,6 +403,7 @@ function removeTrailingPageBreak(pNode) {
 // normalize explicit pageBreakBefore and next-page section breaks for accurate preview pagination
 function preparePagination(xmlDoc, body, stylePbbSet) {
     const flowNodes = collectBodyFlowNodes(body);
+    const syntheticBreakNodes = new Set();
     let justBrokePage = true;
     let prevPageBreakNode = null;
 
@@ -425,15 +431,18 @@ function preparePagination(xmlDoc, body, stylePbbSet) {
 
         if (justBrokePage || styleHasPbb) {
             stripLeadingLastRenderedPageBreaks(node);
-        } else if (directHasPbb && !elementHasPageBreak(node)) {
-            const brRun = xmlDoc.createElementNS(DOCX_W_NS, "w:r");
-            const brEl = xmlDoc.createElementNS(DOCX_W_NS, "w:br");
-            brEl.setAttributeNS(DOCX_W_NS, "w:type", "page");
-            brRun.appendChild(brEl);
-            if (pPr) {
-                node.insertBefore(brRun, pPr.nextSibling);
-            } else {
-                node.insertBefore(brRun, node.firstChild);
+        } else {
+            // hoist leading page break into an unstyled sibling <w:p> so docx-preview never splits numbered headings and double-increments CSS counters
+            const hadLeadingLrpb = stripLeadingLastRenderedPageBreaks(node);
+            if ((hadLeadingLrpb || (directHasPbb && !elementHasPageBreak(node))) && node.parentNode) {
+                const breakP = xmlDoc.createElementNS(DOCX_W_NS, "w:p");
+                const brRun = xmlDoc.createElementNS(DOCX_W_NS, "w:r");
+                const brEl = xmlDoc.createElementNS(DOCX_W_NS, "w:br");
+                brEl.setAttributeNS(DOCX_W_NS, "w:type", "page");
+                brRun.appendChild(brEl);
+                breakP.appendChild(brRun);
+                node.parentNode.insertBefore(breakP, node);
+                syntheticBreakNodes.add(breakP);
             }
         }
 
@@ -463,6 +472,8 @@ function preparePagination(xmlDoc, body, stylePbbSet) {
             prevPageBreakNode = null;
         }
     }
+
+    return syntheticBreakNodes;
 }
 
 function findFirstTableCellParagraph(xmlDoc, tblNode) {
@@ -494,6 +505,121 @@ function findFirstTableCellParagraph(xmlDoc, tblNode) {
     return createdP;
 }
 
+// workaround for docx-preview mapping abstractNumId->numId 1:1 (which drops earlier numIds sharing an abstractNum)
+async function normalizePreviewNumbering(zip, xmlDoc) {
+    const numFile = zip.file("word/numbering.xml");
+    if (!numFile) return;
+    const numDoc = new DOMParser().parseFromString(await numFile.async("string"), "application/xml");
+    if (numDoc.getElementsByTagName("parsererror").length > 0) return;
+
+    const styleNumIds = new Set();
+    const stylesFile = zip.file("word/styles.xml");
+    if (stylesFile) {
+        const stylesDoc = new DOMParser().parseFromString(await stylesFile.async("string"), "application/xml");
+        if (stylesDoc.getElementsByTagName("parsererror").length === 0) {
+            const stList = stylesDoc.getElementsByTagNameNS(DOCX_W_NS, "style");
+            for (let i = 0; i < stList.length; i++) {
+                const pPr = findDirectChild(stList[i], "pPr");
+                const numPr = pPr ? findDirectChild(pPr, "numPr") : null;
+                const numIdEl = numPr ? findDirectChild(numPr, "numId") : null;
+                const val = numIdEl ? getWordAttr(numIdEl, "val") : null;
+                if (val && val !== "0") styleNumIds.add(val);
+            }
+        }
+    }
+
+    const absMap = new Map();
+    let maxAbsId = 0;
+    const absList = Array.from(numDoc.getElementsByTagNameNS(DOCX_W_NS, "abstractNum"));
+    for (const absEl of absList) {
+        const absId = getWordAttr(absEl, "abstractNumId");
+        if (absId == null) continue;
+        absMap.set(absId, absEl);
+        const n = parseInt(absId, 10);
+        if (Number.isFinite(n) && n > maxAbsId) maxAbsId = n;
+    }
+
+    const numsByAbs = new Map();
+    const numList = Array.from(numDoc.getElementsByTagNameNS(DOCX_W_NS, "num"));
+    for (const numEl of numList) {
+        const numId = getWordAttr(numEl, "numId");
+        const absRef = findDirectChild(numEl, "abstractNumId");
+        const absId = absRef ? getWordAttr(absRef, "val") : null;
+        if (!numId || absId == null) continue;
+        if (!numsByAbs.has(absId)) numsByAbs.set(absId, []);
+        numsByAbs.get(absId).push({ numEl, numId, absRef });
+    }
+
+    const numIdRemap = new Map();
+    let numberingDirty = false;
+    const numberingRoot = numDoc.documentElement;
+    const firstNumEl = numList[0] || null;
+
+    for (const [absId, entries] of numsByAbs.entries()) {
+        if (entries.length <= 1) continue;
+        const absEl = absMap.get(absId);
+        if (!absEl) continue;
+
+        const hasPStyle = absEl.getElementsByTagNameNS(DOCX_W_NS, "pStyle").length > 0;
+        const styleEntry = entries.find((e) => styleNumIds.has(e.numId));
+
+        if (hasPStyle || styleEntry) {
+            // unify restart aliases of style-linked multilevel lists onto the canonical numId so counters stay continuous
+            const canonical = styleEntry || entries[0];
+            for (const entry of entries) {
+                if (entry === canonical) continue;
+                numIdRemap.set(entry.numId, canonical.numId);
+                entry.numEl.remove();
+                numberingDirty = true;
+            }
+        } else {
+            // clone abstractNum for independent non-style lists so each gets its own CSS counter
+            for (let i = 1; i < entries.length; i++) {
+                maxAbsId += 1;
+                const clonedId = String(maxAbsId);
+                const clonedAbs = absEl.cloneNode(true);
+                clonedAbs.setAttributeNS(DOCX_W_NS, "w:abstractNumId", clonedId);
+                if (firstNumEl && firstNumEl.parentNode === numberingRoot) {
+                    numberingRoot.insertBefore(clonedAbs, firstNumEl);
+                } else {
+                    numberingRoot.appendChild(clonedAbs);
+                }
+                entries[i].absRef.setAttributeNS(DOCX_W_NS, "w:val", clonedId);
+                numberingDirty = true;
+            }
+        }
+    }
+
+    if (numIdRemap.size > 0) {
+        const docNumIds = xmlDoc.getElementsByTagNameNS(DOCX_W_NS, "numId");
+        for (let i = 0; i < docNumIds.length; i++) {
+            const curVal = getWordAttr(docNumIds[i], "val");
+            if (curVal && numIdRemap.has(curVal)) {
+                docNumIds[i].setAttributeNS(DOCX_W_NS, "w:val", numIdRemap.get(curVal));
+            }
+        }
+    }
+
+    if (numberingDirty) {
+        zip.file("word/numbering.xml", new XMLSerializer().serializeToString(numDoc));
+    }
+}
+
+// unwrap cached <w:fldSimple> runs (e.g. STYLEREF/SEQ in captions) because docx-preview drops SimpleField children
+function unwrapPreviewSimpleFields(xmlDoc) {
+    const fields = Array.from(xmlDoc.getElementsByTagNameNS(DOCX_W_NS, "fldSimple"));
+    for (const fld of fields) {
+        const instr = (getWordAttr(fld, "instr") || "").toUpperCase();
+        if (/\b(PAGE|NUMPAGES)\b/.test(instr)) continue;
+        const parent = fld.parentNode;
+        if (!parent || !fld.firstChild) continue;
+        while (fld.firstChild) {
+            parent.insertBefore(fld.firstChild, fld);
+        }
+        parent.removeChild(fld);
+    }
+}
+
 // clone originalBlob into a temporary STORE-compressed blob with hidden markers and normalized pagination/fields
 async function buildMarkedDocxBlob(sourceBlob) {
     const bytes = await sourceBlob.arrayBuffer();
@@ -515,13 +641,16 @@ async function buildMarkedDocxBlob(sourceBlob) {
     }
 
     const stylePbbSet = await parseStylePageBreakBefore(zip);
-    preparePagination(xmlDoc, body, stylePbbSet);
+    const syntheticBreakNodes = preparePagination(xmlDoc, body, stylePbbSet);
+    await normalizePreviewNumbering(zip, xmlDoc);
+    unwrapPreviewSimpleFields(xmlDoc);
     await rewriteHeaderFooterPageFields(zip);
 
     // match backend python-docx indexing: 1-based direct <w:p> and <w:tbl> children of <w:body>
     let pIdx = 0;
     let tblIdx = 0;
     for (let child = body.firstElementChild; child; child = child.nextElementSibling) {
+        if (syntheticBreakNodes.has(child)) continue;
         if (child.localName === "p") {
             pIdx += 1;
             insertHiddenMarkerRun(xmlDoc, child, `⟪FC_P_${pIdx}⟫`);
