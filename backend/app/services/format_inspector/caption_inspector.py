@@ -1,10 +1,12 @@
 import re
-from typing import List, Dict, Optional, Set
+from typing import List, Dict, Optional, Set, Tuple
 from docx import Document
 from backend.app.schemas.rule_schema import InspectionRuleConfig
 from backend.app.models.report_models import IssueItem, LocationInfo
+from backend.app.services.citation_checker.citation_inspector import CitationInspector
 from backend.app.services.docx_parser.structure_extractor import StructureExtractor, DocumentStructure
 from backend.app.services.docx_parser.style_extractor import (
+    STRIP_SECTION_PREFIX_RE,
     get_visible_text,
     is_toc_or_index_entry,
     get_effective_font_size,
@@ -16,7 +18,7 @@ from backend.app.services.docx_parser.style_extractor import (
 )
 
 class CaptionInspector:
-    """check table/figure caption presence, position, and numbering sequence"""
+    """check table/figure caption presence, position, numbering sequence, and abbreviation list order"""
 
     # require uppercase valid Roman numerals with delimiter boundary so prose like 'Bảng và hình' never matches 'Bảng v'
     _VALID_ROMAN = r"(?=[IVXLCDM])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})(?=[\s:\.\-–—]|$)"
@@ -26,6 +28,141 @@ class CaptionInspector:
     CAPTION_FIGURE_REGEX = re.compile(
         rf"^((?i:Hình|Figure|Biểu đồ|Đồ thị|Sơ đồ|Chart))\s+((?:{_VALID_ROMAN}|\d+)(?:\.\d+)?)(?=[\s:\.\-–—]|$)"
     )
+    _ABBREV_HEADING_RE = re.compile(
+        r"^(?:"
+        r"(?:DANH\s+MỤC|DANH\s+SÁCH|BẢNG)\s+(?:CÁC\s+)?(?:(?:TỪ|CHỮ|THUẬT\s+NGỮ)\s+VIẾT\s+TẮT|K[ÝÍ]\s+HIỆU|THUẬT\s+NGỮ)"
+        r"(?:\s*(?:,|&|/|VÀ)\s*(?:CÁC\s+)?(?:(?:TỪ|CHỮ|THUẬT\s+NGỮ)\s+VIẾT\s+TẮT|VIẾT\s+TẮT|K[ÝÍ]\s+HIỆU|THUẬT\s+NGỮ))*"
+        r"|(?:CÁC\s+)?(?:(?:TỪ|CHỮ)\s+VIẾT\s+TẮT|K[ÝÍ]\s+HIỆU(?:\s*(?:,|&|/|VÀ)\s*(?:(?:TỪ|CHỮ)\s+)?VIẾT\s+TẮT)?)"
+        r"|LIST\s+OF\s+(?:ABBREVIATIONS?|ACRONYMS?|SYMBOLS?)(?:\s*(?:,|&|/|AND)\s*(?:ABBREVIATIONS?|ACRONYMS?|SYMBOLS?|TERMS?))*"
+        r"|ABBREVIATIONS?(?:\s*(?:,|&|/|AND)\s*(?:ACRONYMS?|SYMBOLS?|TERMS?))?"
+        r"|ACRONYMS?|NOMENCLATURE|GLOSSARY"
+        r")\s*[:\-–—]?$",
+        re.IGNORECASE,
+    )
+    _ABBREV_STT_COL_RE = re.compile(r"^(?:stt|tt|no\.?|#|số\s*thứ\s*tự)$", re.IGNORECASE)
+    _ABBREV_TERM_COL_RE = re.compile(r"(?:viết\s*tắt|k[ýí]\s*hiệu|thuật\s*ngữ|abbrev|acronym|symbol|term)", re.IGNORECASE)
+    _ABBREV_MEANING_COL_RE = re.compile(
+        r"(?:giải\s*thích|diễn\s*giải|ý\s*nghĩa|nghĩa|tên\s*đầy\s*đủ|nội\s*dung|meaning|definition|description|full)",
+        re.IGNORECASE,
+    )
+    _ABBREV_LINE_RE = re.compile(
+        r"^([A-Za-zÀ-Ỹà-ỹĐđ0-9][A-Za-zÀ-Ỹà-ỹĐđ0-9/._-]{0,20}(?:\s*/\s*[A-Za-zÀ-Ỹà-ỹĐđ0-9._-]{1,15})?)\s*(?:\t|\s*[:–—-]\s+)\S"
+    )
+    _ALNUM_START_RE = re.compile(r"^[A-Za-zÀ-Ỹà-ỹĐđ0-9]")
+    _NUM_ONLY_RE = re.compile(r"^\d+\.?$")
+    _CHAPTER_EXIT_RE = re.compile(r"^(?:chương|chapter|phần|part)\s+(?:\d+|[IVXLCDM]+)\b", re.IGNORECASE)
+
+    @classmethod
+    def _is_abbreviation_heading(cls, paragraph, text_strip: str) -> bool:
+        """true if paragraph heads an abbreviation, symbol, or glossary section"""
+        if not text_strip or len(text_strip) > 85 or text_strip.startswith(("-", "•", "*")):
+            return False
+        if is_toc_or_index_entry(paragraph, text_strip):
+            return False
+        clean_t = STRIP_SECTION_PREFIX_RE.sub("", text_strip).strip()
+        return bool(clean_t and cls._ABBREV_HEADING_RE.match(clean_t))
+
+    @classmethod
+    def _find_abbrev_order_violations(
+        cls,
+        entries: List[Tuple[str, Optional[int], str]],
+    ) -> List[Tuple[str, str, Optional[int], str]]:
+        """return adjacent (prev_term, curr_term, p_idx, snippet) pairs out of Vietnamese A-Z order"""
+        violations: List[Tuple[str, str, Optional[int], str]] = []
+        prev_term: Optional[str] = None
+        prev_key = None
+        for raw_term, p_idx, snippet in entries:
+            term = " ".join(raw_term.split()).rstrip(":.- ").strip()
+            if not term:
+                # empty sentinel resets ordering across sub-group divider rows
+                prev_term = None
+                prev_key = None
+                continue
+            if not cls._ALNUM_START_RE.match(term):
+                continue
+            curr_key = CitationInspector._vietnamese_sort_key(term)
+            if prev_term is not None and curr_key < prev_key:
+                violations.append((prev_term, term, p_idx, snippet))
+            prev_term = term
+            prev_key = curr_key
+        return violations
+
+    @classmethod
+    def _build_abbrev_order_issue(
+        cls,
+        violations: List[Tuple[str, str, Optional[int], str]],
+        *,
+        table_index: Optional[int] = None,
+        paragraph_index: Optional[int] = None,
+        snippet: str = "",
+    ) -> IssueItem:
+        examples = ", ".join(f"'{curr}' đứng sau '{prev}'" for prev, curr, _, _ in violations[:3])
+        if len(violations) > 3:
+            examples += ", ..."
+        return IssueItem(
+            category="HEADING",
+            severity="WARNING",
+            code="ABBREVIATION_ORDER_INVALID",
+            message=f"Danh mục từ viết tắt chưa sắp xếp theo thứ tự bảng chữ cái (A–Z): {examples}.",
+            expected="Sắp xếp theo thứ tự bảng chữ cái (A–Z)",
+            actual=f"Có {len(violations)} cặp sai thứ tự A–Z",
+            location=LocationInfo(
+                paragraph_index=paragraph_index,
+                table_index=table_index,
+                snippet=snippet or f"{violations[0][0]} → {violations[0][1]}",
+            ),
+            suggestion="Sắp xếp lại các mục trong Danh mục từ viết tắt theo thứ tự bảng chữ cái A–Z.",
+            fixable=False,
+        )
+
+    @classmethod
+    def _inspect_abbreviation_table(cls, table, table_idx: int) -> Optional[IssueItem]:
+        """check Vietnamese A-Z ordering of terms inside an abbreviation table"""
+        rows = list(table.rows)
+        if len(rows) < 2:
+            return None
+
+        r0_texts = [" ".join(c.text.split()) for c in rows[0].cells]
+        has_header = any(
+            cls._ABBREV_STT_COL_RE.match(t)
+            or cls._ABBREV_TERM_COL_RE.search(t)
+            or cls._ABBREV_MEANING_COL_RE.search(t)
+            for t in r0_texts
+            if t
+        )
+        start_row = 1 if has_header else 0
+        term_col = 0
+        if has_header:
+            matched_term = next((idx for idx, t in enumerate(r0_texts) if cls._ABBREV_TERM_COL_RE.search(t)), None)
+            if matched_term is not None:
+                term_col = matched_term
+            else:
+                non_stt = next((idx for idx, t in enumerate(r0_texts) if t and not cls._ABBREV_STT_COL_RE.match(t)), 0)
+                term_col = non_stt
+        elif len(r0_texts) >= 2:
+            # headerless table with numeric index column in col 0
+            col0_vals = [" ".join(r.cells[0].text.split()) for r in rows if len(r.cells) >= 2 and r.cells[0].text.strip()]
+            if col0_vals and all(cls._NUM_ONLY_RE.match(v) for v in col0_vals):
+                term_col = 1
+
+        entries: List[Tuple[str, Optional[int], str]] = []
+        for row in rows[start_row:]:
+            cells = row.cells
+            if len(cells) <= term_col:
+                continue
+            # full-width merged divider row resets alphabetical sequence for the next sub-group
+            if len(cells) > 1 and len({id(c._tc) for c in cells}) == 1:
+                entries.append(("", None, ""))
+                continue
+            term = " ".join(cells[term_col].text.split())
+            if not term:
+                continue
+            entries.append((term, None, term[:80]))
+
+        violations = cls._find_abbrev_order_violations(entries)
+        if not violations:
+            return None
+        return cls._build_abbrev_order_issue(violations, table_index=table_idx)
 
     @classmethod
     def _inspect_caption_sequences(cls, doc: Document, cover_set: Optional[Set[int]] = None) -> List[IssueItem]:
@@ -290,6 +427,28 @@ class CaptionInspector:
         table_idx = 0
         figure_idx = 0
         p_running_idx = 0
+        paragraphs = doc.paragraphs
+        tables = doc.tables
+        heading_level_by_p: Dict[int, int] = {}
+        if doc_struct is not None:
+            for h in doc_struct.all_headings:
+                heading_level_by_p[h.paragraph_index] = h.level
+            for uh in doc_struct.unassigned_headings:
+                heading_level_by_p.setdefault(uh["paragraph_index"], uh["derived_level"])
+
+        in_abbrev_section = False
+        abbrev_heading_level = 1
+        abbrev_table_seen = False
+        abbrev_para_entries: List[Tuple[str, Optional[int], str]] = []
+
+        def _flush_abbrev_paras():
+            if not abbrev_table_seen and len(abbrev_para_entries) >= 2:
+                violations = cls._find_abbrev_order_violations(abbrev_para_entries)
+                if violations:
+                    _, _, bad_p, bad_snip = violations[0]
+                    issues.append(cls._build_abbrev_order_issue(violations, paragraph_index=bad_p, snippet=bad_snip))
+            abbrev_para_entries.clear()
+
         table_caption_pattern = re.compile(
             rf"^(?i:Bảng|Table)(?:\s*[:\.]|\s+\d+|\s+{cls._VALID_ROMAN})"
         )
@@ -302,6 +461,34 @@ class CaptionInspector:
                 p_running_idx += 1
                 if p_running_idx in cover_set:
                     continue
+
+                p_obj = paragraphs[p_running_idx - 1] if p_running_idx <= len(paragraphs) else None
+                p_vis = get_visible_text(elem).strip()
+                if p_obj is not None and p_vis and not is_toc_or_index_entry(p_obj, p_vis):
+                    if cls._is_abbreviation_heading(p_obj, p_vis):
+                        _flush_abbrev_paras()
+                        in_abbrev_section = True
+                        abbrev_heading_level = heading_level_by_p.get(p_running_idx, 1)
+                        abbrev_table_seen = False
+                    elif in_abbrev_section:
+                        h_lvl = heading_level_by_p.get(p_running_idx)
+                        if h_lvl is not None:
+                            is_exit = h_lvl <= abbrev_heading_level
+                        else:
+                            s_low = safe_style_name(p_obj, "").lower()
+                            is_exit = (
+                                s_low.startswith(("heading", "title"))
+                                or bool(StructureExtractor.UNNUMBERED_SECTION_PATTERN.match(p_vis))
+                                or bool(cls._CHAPTER_EXIT_RE.match(p_vis))
+                            )
+                        if is_exit:
+                            _flush_abbrev_paras()
+                            in_abbrev_section = False
+                        elif not abbrev_table_seen:
+                            m_abbr = cls._ABBREV_LINE_RE.match(p_vis)
+                            if m_abbr:
+                                abbrev_para_entries.append((m_abbr.group(1), p_running_idx, p_vis[:80]))
+
                 if elem.xpath('.//w:drawing') or elem.xpath('.//w:pict'):
                     figure_idx += 1
                     # allow caption placed in the same paragraph as the drawing (e.g. image + Shift+Enter + 'Hình 1.1: ...')
@@ -380,6 +567,15 @@ class CaptionInspector:
                 table_idx += 1
                 if table_idx in cover_tables:
                     continue
+                if in_abbrev_section:
+                    # abbreviation/symbol tables do not require numbered captions; check A-Z ordering instead
+                    abbrev_table_seen = True
+                    abbrev_para_entries.clear()
+                    if table_idx <= len(tables):
+                        ord_issue = cls._inspect_abbreviation_table(tables[table_idx - 1], table_idx)
+                        if ord_issue is not None:
+                            issues.append(ord_issue)
+                    continue
 
                 # nearest non-empty paragraph before table
                 prev_text = ""
@@ -453,6 +649,7 @@ class CaptionInspector:
                             fixable=False,
                         ))
 
+        _flush_abbrev_paras()
         issues.extend(cls._inspect_caption_sequences(doc, cover_set=cover_set))
         issues.extend(cls._inspect_caption_and_note_formatting(doc, config, cover_set))
 
