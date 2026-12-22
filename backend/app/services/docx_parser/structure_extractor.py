@@ -761,13 +761,14 @@ class StructureExtractor:
                         "prev_snippet": prev_snippet
                     })
                 elif inferred_level <= prev_lvl:
+                    # anchor to the empty heading itself so preview highlights and Word comments land on it
                     structure.adjacent_heading_issues.append({
                         "type": "EMPTY_SECTION",
                         "parent_level": prev_lvl,
                         "current_level": inferred_level,
-                        "paragraph_index": p_idx,
-                        "text": text_strip,
-                        "prev_snippet": prev_snippet
+                        "paragraph_index": prev_heading["paragraph_index"],
+                        "text": prev_heading["text"],
+                        "next_snippet": text_strip[:60]
                     })
 
                 if not prev_has_t1 and not has_tier1 and prev_sig_val == v_sig and v_sig is not None:
@@ -784,6 +785,7 @@ class StructureExtractor:
             else:
                 prev_heading = {
                     "level": inferred_level,
+                    "text": text_strip,
                     "snippet": text_strip[:60],
                     "paragraph_index": p_idx,
                     "has_tier1": has_tier1,

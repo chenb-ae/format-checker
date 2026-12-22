@@ -639,18 +639,19 @@ class HeadingInspector:
                     fixable=False
                 ))
             elif issue_type == "EMPTY_SECTION":
+                next_snippet = adj.get("next_snippet", "")
                 issues.append(IssueItem(
                     category="HEADING",
                     severity="WARNING",
                     code="HEADING_EMPTY_SECTION",
                     message=(
-                        f"Đề mục liền kề không có nội dung: Cấp {adj['parent_level']} ('{adj.get('prev_snippet', '')}') "
-                        f"chưa có đoạn văn nội dung nào thì đã sang đề mục Cấp {adj['current_level']} ('{text_snippet[:50]}')."
+                        f"Đề mục liền kề không có nội dung: Cấp {adj['parent_level']} ('{text_snippet[:50]}') "
+                        f"chưa có đoạn văn nội dung nào thì đã sang đề mục Cấp {adj['current_level']} ('{next_snippet[:50]}')."
                     ),
                     expected=f"Nội dung thân bài bên dưới Cấp {adj['parent_level']}",
-                    actual=f"Đề mục kế tiếp Cấp {adj['current_level']}",
+                    actual=f"Chưa có nội dung trước đề mục Cấp {adj['current_level']}",
                     location=LocationInfo(paragraph_index=p_idx, snippet=text_snippet),
-                    suggestion=f"Thêm nội dung thân bài giới thiệu dưới Cấp {adj['parent_level']} trước khi mở đề mục con.",
+                    suggestion=f"Thêm nội dung thân bài cho đề mục Cấp {adj['parent_level']} này trước khi chuyển sang đề mục kế tiếp.",
                     fixable=False
                 ))
             elif issue_type == "AMBIGUOUS_HIERARCHY":
